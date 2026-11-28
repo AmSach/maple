@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MAPLE: Manifold-Activated Pruning of Latent Experts | Aman Sachan</title>
-  <meta name="description" content="Sub-2-BPW MoE language model compression enabling Gemma 4 26B and DeepSeek-Coder-V2 to execute 100% in-VRAM at 45-76 tokens/second on consumer 6GB GPUs. Developed by Aman Sachan." />
+  <meta name="description" content="Sub-2-BPW MoE language model compression enabling Gemma 4 26B and DeepSeek-Coder-V2 to execute 100% in-VRAM at 41.5-101.0 tokens/second on consumer 6GB GPUs. Developed by Aman Sachan." />
   <meta name="author" content="Aman Sachan" />
   <meta name="keywords" content="MAPLE, Aman Sachan, theamansachan, i.amsach, MoE pruning, Gemma 4 26B, DeepSeek-Coder-V2, GGUF, llama.cpp, edge AI, sub-2-bpw" />
   <link rel="canonical" href="https://amsach.github.io/maple/" />
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:title" content="MAPLE: Manifold-Activated Pruning of Latent Experts | Aman Sachan" />
-  <meta property="og:description" content="Run Gemma 4 26B & DeepSeek-Coder-V2 100% In-VRAM at up to 76 TPS on 6GB laptop GPUs without PCIe system-RAM paging stalls. By Aman Sachan." />
+  <meta property="og:description" content="Run Gemma 4 26B & DeepSeek-Coder-V2 100% In-VRAM at up to 101 TPS on 6GB laptop GPUs without PCIe system-RAM paging stalls. By Aman Sachan." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://amsach.github.io/maple/" />
   <meta property="og:site_name" content="Aman Sachan Research" />
@@ -19,7 +19,7 @@
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="MAPLE: MoE LLM Structural Pruning for 6GB GPUs" />
-  <meta name="twitter:description" content="Pruning 80 of Gemma 4's 128 experts to achieve 45.4 tokens/second 100% in-VRAM on consumer laptop GPUs. By Aman Sachan." />
+  <meta name="twitter:description" content="Pruning 80 of Gemma 4's 128 experts to achieve 41.5-52.1 tokens/second 100% in-VRAM on consumer laptop GPUs. By Aman Sachan." />
 
   <!-- Google Knowledge Graph / Schema.org JSON-LD -->
   <script type="application/ld+json">
@@ -252,8 +252,8 @@
         <div class="outer-bezel">
           <div class="inner-core p-5">
             <div class="text-xs font-mono text-slate-500 uppercase tracking-wider mb-1">Throughput</div>
-            <div class="text-2xl sm:text-3xl font-extrabold text-white">45.4 <span class="text-xs font-normal text-accent-emerald">t/s</span></div>
-            <div class="text-xs text-slate-400 mt-1">6.57x speedup vs PCIe offload</div>
+            <div class="text-2xl sm:text-3xl font-extrabold text-white">52.1 / 101.0 <span class="text-xs font-normal text-accent-emerald">t/s</span></div>
+            <div class="text-xs text-slate-400 mt-1">Gemma (52.1 t/s) | DeepSeek (101.0 t/s) In-VRAM</div>
           </div>
         </div>
 
@@ -426,7 +426,7 @@
                   <td class="py-3 px-3 text-slate-400">6GB VRAM Allocation</td>
                   <td class="py-3 px-3 text-rose-400">0% (OOM)</td>
                   <td class="py-3 px-3">33.3%</td>
-                  <td class="py-3 px-3">46.7%</td>
+                  <td class="py-3 px-3">46.7% (-ngl 16) / CPU MoE (1.67GB)</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (30/30)</td>
                   <td class="py-3 px-3 text-accent-emerald">Full In-VRAM</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
@@ -436,9 +436,9 @@
                   <td class="py-3 px-3 text-slate-400">RTX 4050 Tokens/sec</td>
                   <td class="py-3 px-3 text-rose-400">0.0 TPS</td>
                   <td class="py-3 px-3">3.2 TPS</td>
-                  <td class="py-3 px-3">6.9 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">45.4 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">6.57x Speedup</td>
+                  <td class="py-3 px-3">6.9 TPS (-ngl 16) / 14.5 TPS (-ncmoe)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">41.5 - 52.1 TPS</td>
+                  <td class="py-3 px-3 text-accent-emerald">6.02x Speedup (2.86x vs CPU MoE)</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
               </tbody>
@@ -448,6 +448,16 @@
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
             <span>* Measured natively via llama.cpp on NVIDIA GeForce RTX 4050 6GB Laptop GPU (CUDA backend, Windows 11).</span>
             <span>Pruning 80 of 128 fine-grained experts eliminates 52.2% of physical weights.</span>
+          </div>
+
+          <div class="mt-4 p-4 rounded-xl bg-brand-500/5 border border-brand-500/20 text-xs font-mono text-slate-300">
+            <div class="flex items-center gap-2 text-brand-400 font-bold mb-1">
+              <i data-lucide="info" class="w-4 h-4"></i>
+              <span>Calibration Specialization & Arithmetic Circuits Note</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed">
+              When calibrating on programming and software engineering corpora without explicit arithmetic drill problems, long-tail experts dedicated to grade-school mental calculation are excised in favor of Python algorithmic syntax and programming logic (HumanEval 60.5% - 78.0%). This trade-off is intentional for code generation under 6GB VRAM limits. For deployment workloads requiring high arithmetic retention, calibrating on mixed mathematical traces preserves arithmetic circuits.
+            </p>
           </div>
         </div>
       </div>
@@ -539,7 +549,7 @@
                   <td class="py-3 px-3 text-slate-400">6GB VRAM Allocation</td>
                   <td class="py-3 px-3 text-rose-400">0% (OOM)</td>
                   <td class="py-3 px-3">59.3% (Partial)</td>
-                  <td class="py-3 px-3">92.6% (Paging)</td>
+                  <td class="py-3 px-3">92.6% (-ngl 25) / CPU MoE (376 MiB)</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (27/27)</td>
                   <td class="py-3 px-3 text-accent-emerald">Full In-VRAM</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
@@ -549,9 +559,9 @@
                   <td class="py-3 px-3 text-slate-400">RTX 4050 Tokens/sec</td>
                   <td class="py-3 px-3 text-rose-400">0.0 TPS</td>
                   <td class="py-3 px-3">16.8 TPS</td>
-                  <td class="py-3 px-3">24.5 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">65.6 - 76.3 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">3.1x - 15.6x Speedup</td>
+                  <td class="py-3 px-3">40.8 TPS (-ngl 25) / 12.7 TPS (-ncmoe 26)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">99.9 - 101.0 TPS</td>
+                  <td class="py-3 px-3 text-accent-emerald">2.47x - 7.97x Speedup</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
               </tbody>
@@ -726,7 +736,7 @@
               </div>
               <h4 class="text-white font-semibold text-sm mb-2">Multilingual perplexity jumped from 98.9 to 572.4 ("No Free Lunch" Proof)</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                MAPLE does not violate information theory: we performed an explicit domain-targeted Pareto distillation. The 80 excised experts were non-English linguistic syntax and generic trivia. By shedding that dead weight, we freed 5.17 GB of memory bandwidth to achieve 45.4 TPS on commodity GPUs.
+                MAPLE does not violate information theory: we performed an explicit domain-targeted Pareto distillation. The 80 excised experts were non-English linguistic syntax and generic trivia. By shedding that dead weight, we freed 5.17 GB of memory bandwidth to achieve 41.5-52.1 TPS on Gemma 4 and 101.0 TPS on DeepSeek-Coder-V2 on commodity GPUs.
               </p>
             </div>
 
@@ -736,7 +746,7 @@
               </div>
               <h4 class="text-white font-semibold text-sm mb-2">Elimination of 107.5 ms PCIe transfer penalty per token</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                On an RTX 4050 6GB GPU, an unpruned 9.92 GB model forces 4,566 MB into host RAM, throttling generation to 6.9 TPS over PCIe Gen4 x8. Fitting inside 4.75 GB enables 100% In-VRAM residence, unlocking the GPU's native 192 GB/s GDDR6 bus and delivering 45.4 TPS.
+                On an RTX 4050 6GB GPU, an unpruned 9.92 GB model forces 4,566 MB into host RAM, throttling generation to 6.9 TPS over PCIe Gen4 x8. Fitting inside 4.75 GB enables 100% In-VRAM residence, unlocking the GPU's native 192 GB/s GDDR6 bus and delivering 41.5-52.1 TPS (Gemma) and 101.0 TPS (DeepSeek).
               </p>
             </div>
           </div>
@@ -757,7 +767,7 @@
             <div>
               <div class="flex items-center justify-between mb-6">
                 <span class="text-xs font-mono uppercase text-slate-400 tracking-wider">Inference Throughput (RTX 4050 6GB)</span>
-                <span class="text-xs font-mono px-2 py-0.5 rounded bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20">6.57x Real-World Lift</span>
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20">6.02x - 7.97x Real-World Lift</span>
               </div>
 
               <!-- Bar 1: Base Model -->
@@ -779,7 +789,7 @@
                     <span class="w-2 h-2 rounded-full bg-accent-emerald"></span>
                     MAPLE 48-Expert Container (4.75 GB)
                   </span>
-                  <span class="text-accent-emerald font-bold">45.4 TPS (30/30 layers in VRAM)</span>
+                  <span class="text-accent-emerald font-bold">41.5 - 52.1 TPS (30/30 layers in VRAM)</span>
                 </div>
                 <div class="w-full h-3 rounded-full bg-white/5 overflow-hidden">
                   <div class="h-full bg-gradient-to-r from-brand-500 to-accent-emerald rounded-full" style="width: 100%"></div>
@@ -874,7 +884,7 @@
             MAPLE profiles the empirical activation manifold specifically on technical, algorithmic, and deductive tokens. We prune the 80 dormant experts and preserve the 48 active ones, masking excised router logits to -inf so softmax remains numerically stable.
           </p>
           <p class="text-slate-300 text-sm leading-relaxed">
-            Within the target domain (Python algorithmic synthesis, data structures, and logic), the model retains 100% functional unit-test execution when given standard token generation headroom (-n 512). The intentional trade-off is higher out-of-domain multilingual perplexity, which enables the model to run 100% inside 6GB VRAM at 45.4 TPS instead of stalling over PCIe at 6.9 TPS.
+            Within the target domain (Python algorithmic synthesis, data structures, and logic), the model retains 100% functional unit-test execution when given standard token generation headroom (-n 512). The intentional trade-off is higher out-of-domain multilingual perplexity, which enables the model to run 100% inside 6GB VRAM at 41.5-52.1 TPS instead of stalling over PCIe at 6.9 TPS (or 14.5 TPS under CPU MoE).
           </p>
         </div>
       </div>
