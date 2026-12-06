@@ -1,0 +1,149 @@
+{
+  "n": 20,
+  "passed": 14,
+  "acc_pct": 70.0,
+  "by_category": {
+    "tool_use": {
+      "n": 6,
+      "passed": 4,
+      "acc_pct": 66.67
+    },
+    "planning": {
+      "n": 4,
+      "passed": 3,
+      "acc_pct": 75.0
+    },
+    "needle_find": {
+      "n": 5,
+      "passed": 5,
+      "acc_pct": 100.0
+    },
+    "research": {
+      "n": 5,
+      "passed": 2,
+      "acc_pct": 40.0
+    }
+  },
+  "items": [
+    {
+      "id": "tool_01_grep",
+      "category": "tool_use",
+      "ok": true,
+      "elapsed_s": 24.64
+    },
+    {
+      "id": "tool_02_sql",
+      "category": "tool_use",
+      "ok": true,
+      "elapsed_s": 10.55
+    },
+    {
+      "id": "tool_03_git_blame",
+      "category": "tool_use",
+      "ok": false,
+      "elapsed_s": 16.24
+    },
+    {
+      "id": "tool_04_read_range",
+      "category": "tool_use",
+      "ok": true,
+      "elapsed_s": 6.2
+    },
+    {
+      "id": "tool_05_web_lookup",
+      "category": "tool_use",
+      "ok": true,
+      "elapsed_s": 7.53
+    },
+    {
+      "id": "tool_06_json_extract",
+      "category": "tool_use",
+      "ok": false,
+      "elapsed_s": 4.73
+    },
+    {
+      "id": "plan_01_dag",
+      "category": "planning",
+      "ok": true,
+      "elapsed_s": 21.94
+    },
+    {
+      "id": "plan_02_replan",
+      "category": "planning",
+      "ok": true,
+      "elapsed_s": 27.99
+    },
+    {
+      "id": "plan_03_circuit_breaker",
+      "category": "planning",
+      "ok": false,
+      "elapsed_s": 19.43
+    },
+    {
+      "id": "plan_04_root_cause_stop",
+      "category": "planning",
+      "ok": true,
+      "elapsed_s": 25.18
+    },
+    {
+      "id": "find_01_server_port_flag",
+      "category": "needle_find",
+      "ok": true,
+      "elapsed_s": 10.25
+    },
+    {
+      "id": "find_02_code_bug",
+      "category": "needle_find",
+      "ok": true,
+      "elapsed_s": 11.4
+    },
+    {
+      "id": "find_03_config_override",
+      "category": "needle_find",
+      "ok": true,
+      "elapsed_s": 16.42
+    },
+    {
+      "id": "find_04_kv_table",
+      "category": "needle_find",
+      "ok": true,
+      "elapsed_s": 12.82
+    },
+    {
+      "id": "find_05_multi_hop_trace",
+      "category": "needle_find",
+      "ok": true,
+      "elapsed_s": 5.66
+    },
+    {
+      "id": "research_01_pareto",
+      "category": "research",
+      "ok": false,
+      "elapsed_s": 65.76
+    },
+    {
+      "id": "research_02_bandwidth",
+      "category": "research",
+      "ok": true,
+      "elapsed_s": 11.97
+    },
+    {
+      "id": "research_03_mcnemar",
+      "category": "research",
+      "ok": false,
+      "elapsed_s": 67.39
+    },
+    {
+      "id": "research_04_kv_math",
+      "category": "research",
+      "ok": false,
+      "elapsed_s": 64.67
+    },
+    {
+      "id": "research_05_epistemic_honesty",
+      "category": "research",
+      "ok": true,
+      "elapsed_s": 16.46
+    }
+  ]
+}

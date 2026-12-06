@@ -1,0 +1,35 @@
+{
+  "quant": "UD-IQ2_S",
+  "target_k": 128,
+  "skip_ple": false,
+  "candidates": {
+    "gen100": {
+      "w_local": 1.0,
+      "ncmoe": 26,
+      "ppl": 8.9305,
+      "se": 0.32887
+    },
+    "blend70": {
+      "w_local": 0.7,
+      "ncmoe": 26,
+      "ppl": 9.2132,
+      "se": 0.33938
+    },
+    "blend40": {
+      "w_local": 0.4,
+      "ncmoe": 26,
+      "ppl": 9.3054,
+      "se": 0.34323
+    }
+  },
+  "source_ppl_20ch": {
+    "ppl": 6.8971,
+    "se": 0.24288,
+    "ncmoe": 36
+  },
+  "standalone_strip_ple_ablation_20ch": {
+    "ppl": 49.5156,
+    "se": 2.42279,
+    "ncmoe": 26
+  }
+}

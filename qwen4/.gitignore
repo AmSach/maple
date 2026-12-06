@@ -1,0 +1,12 @@
+*.gguf
+*.gguf_file
+*.part
+*.part.state
+*.tmp
+__pycache__/
+*.pyc
+data/*.parquet
+logs/*.log
+logs/*.server.log
+logs/*.vram.log
+.cache/

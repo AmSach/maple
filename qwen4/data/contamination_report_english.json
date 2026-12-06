@@ -1,0 +1,59 @@
+{
+  "output_corpus": "E:\\qwen4_maple\\calibration_corpus_qwen4_english.txt",
+  "total_bytes": 131503,
+  "total_chars": 131456,
+  "domain_counts": {
+    "prose_wiki_train": 26,
+    "mmlu_aux_train": 34,
+    "math_gsm8k_train": 28,
+    "code_mbpp_train": 26,
+    "reasoning_arc_train": 24,
+    "tools_json_clean": 4
+  },
+  "domain_bytes": {
+    "prose_wiki_train": 22804,
+    "mmlu_aux_train": 58278,
+    "math_gsm8k_train": 21090,
+    "code_mbpp_train": 12879,
+    "reasoning_arc_train": 13258,
+    "tools_json_clean": 3168
+  },
+  "contamination_checks": {
+    "HumanEval": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "GSM8K_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "WikiText2_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MBPP_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MGSM_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_dev": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "ARC_Challenge_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_Pro_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    }
+  }
+}

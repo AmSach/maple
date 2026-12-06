@@ -1,0 +1,8 @@
+{
+  "model": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-88exp-EN-UD-IQ2_S-00001-of-00002.gguf",
+  "size_bytes": 5958368416,
+  "ncmoe": 12,
+  "wt2_20ch_ppl": 11.1607,
+  "wt2_20ch_se": 0.42741,
+  "passed_gate": true
+}

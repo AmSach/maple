@@ -1,0 +1,859 @@
+{
+  "model": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-128exp-UD-IQ2_S-00001-of-00002.gguf",
+  "size_bytes": 7761919136,
+  "ple": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+  "config": {
+    "model": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-128exp-UD-IQ2_S-00001-of-00002.gguf",
+    "out_json": "E:\\qwen4_maple\\logs\\eval_qwen4_UD-IQ2_S_k128_he_fixed.json",
+    "ple": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+    "port": 8098,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 26,
+    "reasoning_effort": "off",
+    "max_tokens": 1024,
+    "suites": "humaneval",
+    "ppl_chunks": 40,
+    "bench_reps": 5,
+    "limit_he": 164,
+    "limit_gsm": 100,
+    "mmlu_per_subj": 4,
+    "mmlupro_per_cat": 8,
+    "arc_limit": 150,
+    "mgsm_per_lang": 20,
+    "merge_existing": false
+  },
+  "metrics": {
+    "humaneval": {
+      "n": 164,
+      "passed": 45,
+      "pass_at_1_pct": 27.44,
+      "ci95": [
+        20.12,
+        34.15
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": false,
+          "elapsed_s": 17.145
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": false,
+          "elapsed_s": 6.362
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 4.963
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": false,
+          "elapsed_s": 3.567
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": true,
+          "elapsed_s": 7.15
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": false,
+          "elapsed_s": 6.966
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": false,
+          "elapsed_s": 5.327
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 5.127
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 7.899
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": false,
+          "elapsed_s": 7.317
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 9.543
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": false,
+          "elapsed_s": 41.863
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 7.209
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": false,
+          "elapsed_s": 44.012
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 4.695
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 3.112
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 6.219
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": false,
+          "elapsed_s": 11.265
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": false,
+          "elapsed_s": 7.423
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 8.096
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": false,
+          "elapsed_s": 5.774
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": false,
+          "elapsed_s": 8.664
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 5.943
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 3.383
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 5.121
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": false,
+          "elapsed_s": 11.537
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": false,
+          "elapsed_s": 6.189
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 12.573
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 3.806
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": true,
+          "elapsed_s": 3.087
+        },
+        {
+          "task_id": "HumanEval/30",
+          "ok": true,
+          "elapsed_s": 3.235
+        },
+        {
+          "task_id": "HumanEval/31",
+          "ok": false,
+          "elapsed_s": 3.917
+        },
+        {
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "elapsed_s": 19.598
+        },
+        {
+          "task_id": "HumanEval/33",
+          "ok": false,
+          "elapsed_s": 15.851
+        },
+        {
+          "task_id": "HumanEval/34",
+          "ok": true,
+          "elapsed_s": 7.269
+        },
+        {
+          "task_id": "HumanEval/35",
+          "ok": true,
+          "elapsed_s": 3.451
+        },
+        {
+          "task_id": "HumanEval/36",
+          "ok": false,
+          "elapsed_s": 9.865
+        },
+        {
+          "task_id": "HumanEval/37",
+          "ok": false,
+          "elapsed_s": 13.567
+        },
+        {
+          "task_id": "HumanEval/38",
+          "ok": false,
+          "elapsed_s": 12.001
+        },
+        {
+          "task_id": "HumanEval/39",
+          "ok": false,
+          "elapsed_s": 17.484
+        },
+        {
+          "task_id": "HumanEval/40",
+          "ok": false,
+          "elapsed_s": 6.193
+        },
+        {
+          "task_id": "HumanEval/41",
+          "ok": true,
+          "elapsed_s": 3.197
+        },
+        {
+          "task_id": "HumanEval/42",
+          "ok": true,
+          "elapsed_s": 2.28
+        },
+        {
+          "task_id": "HumanEval/43",
+          "ok": false,
+          "elapsed_s": 4.179
+        },
+        {
+          "task_id": "HumanEval/44",
+          "ok": false,
+          "elapsed_s": 9.461
+        },
+        {
+          "task_id": "HumanEval/45",
+          "ok": true,
+          "elapsed_s": 2.264
+        },
+        {
+          "task_id": "HumanEval/46",
+          "ok": false,
+          "elapsed_s": 9.159
+        },
+        {
+          "task_id": "HumanEval/47",
+          "ok": false,
+          "elapsed_s": 10.076
+        },
+        {
+          "task_id": "HumanEval/48",
+          "ok": true,
+          "elapsed_s": 5.005
+        },
+        {
+          "task_id": "HumanEval/49",
+          "ok": false,
+          "elapsed_s": 2.228
+        },
+        {
+          "task_id": "HumanEval/50",
+          "ok": false,
+          "elapsed_s": 7.639
+        },
+        {
+          "task_id": "HumanEval/51",
+          "ok": false,
+          "elapsed_s": 2.726
+        },
+        {
+          "task_id": "HumanEval/52",
+          "ok": true,
+          "elapsed_s": 2.425
+        },
+        {
+          "task_id": "HumanEval/53",
+          "ok": true,
+          "elapsed_s": 3.788
+        },
+        {
+          "task_id": "HumanEval/54",
+          "ok": true,
+          "elapsed_s": 2.392
+        },
+        {
+          "task_id": "HumanEval/55",
+          "ok": false,
+          "elapsed_s": 4.842
+        },
+        {
+          "task_id": "HumanEval/56",
+          "ok": false,
+          "elapsed_s": 51.905
+        },
+        {
+          "task_id": "HumanEval/57",
+          "ok": false,
+          "elapsed_s": 4.804
+        },
+        {
+          "task_id": "HumanEval/58",
+          "ok": false,
+          "elapsed_s": 7.478
+        },
+        {
+          "task_id": "HumanEval/59",
+          "ok": false,
+          "elapsed_s": 45.479
+        },
+        {
+          "task_id": "HumanEval/60",
+          "ok": true,
+          "elapsed_s": 2.965
+        },
+        {
+          "task_id": "HumanEval/61",
+          "ok": false,
+          "elapsed_s": 4.488
+        },
+        {
+          "task_id": "HumanEval/62",
+          "ok": false,
+          "elapsed_s": 8.091
+        },
+        {
+          "task_id": "HumanEval/63",
+          "ok": false,
+          "elapsed_s": 4.372
+        },
+        {
+          "task_id": "HumanEval/64",
+          "ok": false,
+          "elapsed_s": 4.568
+        },
+        {
+          "task_id": "HumanEval/65",
+          "ok": false,
+          "elapsed_s": 2.999
+        },
+        {
+          "task_id": "HumanEval/66",
+          "ok": true,
+          "elapsed_s": 2.128
+        },
+        {
+          "task_id": "HumanEval/67",
+          "ok": false,
+          "elapsed_s": 3.662
+        },
+        {
+          "task_id": "HumanEval/68",
+          "ok": false,
+          "elapsed_s": 4.58
+        },
+        {
+          "task_id": "HumanEval/69",
+          "ok": false,
+          "elapsed_s": 4.184
+        },
+        {
+          "task_id": "HumanEval/70",
+          "ok": false,
+          "elapsed_s": 4.432
+        },
+        {
+          "task_id": "HumanEval/71",
+          "ok": false,
+          "elapsed_s": 26.258
+        },
+        {
+          "task_id": "HumanEval/72",
+          "ok": true,
+          "elapsed_s": 3.156
+        },
+        {
+          "task_id": "HumanEval/73",
+          "ok": false,
+          "elapsed_s": 5.61
+        },
+        {
+          "task_id": "HumanEval/74",
+          "ok": false,
+          "elapsed_s": 4.255
+        },
+        {
+          "task_id": "HumanEval/75",
+          "ok": false,
+          "elapsed_s": 9.866
+        },
+        {
+          "task_id": "HumanEval/76",
+          "ok": false,
+          "elapsed_s": 2.728
+        },
+        {
+          "task_id": "HumanEval/77",
+          "ok": false,
+          "elapsed_s": 46.656
+        },
+        {
+          "task_id": "HumanEval/78",
+          "ok": false,
+          "elapsed_s": 3.757
+        },
+        {
+          "task_id": "HumanEval/79",
+          "ok": true,
+          "elapsed_s": 2.545
+        },
+        {
+          "task_id": "HumanEval/80",
+          "ok": false,
+          "elapsed_s": 3.117
+        },
+        {
+          "task_id": "HumanEval/81",
+          "ok": false,
+          "elapsed_s": 28.496
+        },
+        {
+          "task_id": "HumanEval/82",
+          "ok": false,
+          "elapsed_s": 3.886
+        },
+        {
+          "task_id": "HumanEval/83",
+          "ok": false,
+          "elapsed_s": 3.189
+        },
+        {
+          "task_id": "HumanEval/84",
+          "ok": true,
+          "elapsed_s": 2.75
+        },
+        {
+          "task_id": "HumanEval/85",
+          "ok": false,
+          "elapsed_s": 45.654
+        },
+        {
+          "task_id": "HumanEval/86",
+          "ok": false,
+          "elapsed_s": 8.975
+        },
+        {
+          "task_id": "HumanEval/87",
+          "ok": false,
+          "elapsed_s": 5.34
+        },
+        {
+          "task_id": "HumanEval/88",
+          "ok": true,
+          "elapsed_s": 3.966
+        },
+        {
+          "task_id": "HumanEval/89",
+          "ok": false,
+          "elapsed_s": 3.798
+        },
+        {
+          "task_id": "HumanEval/90",
+          "ok": true,
+          "elapsed_s": 2.666
+        },
+        {
+          "task_id": "HumanEval/91",
+          "ok": false,
+          "elapsed_s": 43.886
+        },
+        {
+          "task_id": "HumanEval/92",
+          "ok": false,
+          "elapsed_s": 3.504
+        },
+        {
+          "task_id": "HumanEval/93",
+          "ok": false,
+          "elapsed_s": 4.253
+        },
+        {
+          "task_id": "HumanEval/94",
+          "ok": false,
+          "elapsed_s": 47.436
+        },
+        {
+          "task_id": "HumanEval/95",
+          "ok": false,
+          "elapsed_s": 4.386
+        },
+        {
+          "task_id": "HumanEval/96",
+          "ok": false,
+          "elapsed_s": 4.512
+        },
+        {
+          "task_id": "HumanEval/97",
+          "ok": true,
+          "elapsed_s": 2.405
+        },
+        {
+          "task_id": "HumanEval/98",
+          "ok": false,
+          "elapsed_s": 4.396
+        },
+        {
+          "task_id": "HumanEval/99",
+          "ok": false,
+          "elapsed_s": 3.51
+        },
+        {
+          "task_id": "HumanEval/100",
+          "ok": false,
+          "elapsed_s": 43.66
+        },
+        {
+          "task_id": "HumanEval/101",
+          "ok": false,
+          "elapsed_s": 2.557
+        },
+        {
+          "task_id": "HumanEval/102",
+          "ok": false,
+          "elapsed_s": 6.25
+        },
+        {
+          "task_id": "HumanEval/103",
+          "ok": true,
+          "elapsed_s": 4.393
+        },
+        {
+          "task_id": "HumanEval/104",
+          "ok": false,
+          "elapsed_s": 46.098
+        },
+        {
+          "task_id": "HumanEval/105",
+          "ok": false,
+          "elapsed_s": 5.258
+        },
+        {
+          "task_id": "HumanEval/106",
+          "ok": false,
+          "elapsed_s": 5.773
+        },
+        {
+          "task_id": "HumanEval/107",
+          "ok": false,
+          "elapsed_s": 4.075
+        },
+        {
+          "task_id": "HumanEval/108",
+          "ok": false,
+          "elapsed_s": 9.796
+        },
+        {
+          "task_id": "HumanEval/109",
+          "ok": false,
+          "elapsed_s": 45.14
+        },
+        {
+          "task_id": "HumanEval/110",
+          "ok": false,
+          "elapsed_s": 4.719
+        },
+        {
+          "task_id": "HumanEval/111",
+          "ok": false,
+          "elapsed_s": 5.522
+        },
+        {
+          "task_id": "HumanEval/112",
+          "ok": true,
+          "elapsed_s": 2.859
+        },
+        {
+          "task_id": "HumanEval/113",
+          "ok": false,
+          "elapsed_s": 4.475
+        },
+        {
+          "task_id": "HumanEval/114",
+          "ok": false,
+          "elapsed_s": 6.161
+        },
+        {
+          "task_id": "HumanEval/115",
+          "ok": false,
+          "elapsed_s": 4.732
+        },
+        {
+          "task_id": "HumanEval/116",
+          "ok": false,
+          "elapsed_s": 2.279
+        },
+        {
+          "task_id": "HumanEval/117",
+          "ok": true,
+          "elapsed_s": 4.668
+        },
+        {
+          "task_id": "HumanEval/118",
+          "ok": false,
+          "elapsed_s": 5.54
+        },
+        {
+          "task_id": "HumanEval/119",
+          "ok": false,
+          "elapsed_s": 4.137
+        },
+        {
+          "task_id": "HumanEval/120",
+          "ok": false,
+          "elapsed_s": 2.119
+        },
+        {
+          "task_id": "HumanEval/121",
+          "ok": false,
+          "elapsed_s": 43.8
+        },
+        {
+          "task_id": "HumanEval/122",
+          "ok": false,
+          "elapsed_s": 3.112
+        },
+        {
+          "task_id": "HumanEval/123",
+          "ok": true,
+          "elapsed_s": 5.123
+        },
+        {
+          "task_id": "HumanEval/124",
+          "ok": false,
+          "elapsed_s": 10.146
+        },
+        {
+          "task_id": "HumanEval/125",
+          "ok": false,
+          "elapsed_s": 3.844
+        },
+        {
+          "task_id": "HumanEval/126",
+          "ok": false,
+          "elapsed_s": 44.506
+        },
+        {
+          "task_id": "HumanEval/127",
+          "ok": false,
+          "elapsed_s": 8.444
+        },
+        {
+          "task_id": "HumanEval/128",
+          "ok": false,
+          "elapsed_s": 4.141
+        },
+        {
+          "task_id": "HumanEval/129",
+          "ok": false,
+          "elapsed_s": 4.137
+        },
+        {
+          "task_id": "HumanEval/130",
+          "ok": false,
+          "elapsed_s": 4.941
+        },
+        {
+          "task_id": "HumanEval/131",
+          "ok": false,
+          "elapsed_s": 6.051
+        },
+        {
+          "task_id": "HumanEval/132",
+          "ok": false,
+          "elapsed_s": 2.657
+        },
+        {
+          "task_id": "HumanEval/133",
+          "ok": true,
+          "elapsed_s": 2.778
+        },
+        {
+          "task_id": "HumanEval/134",
+          "ok": false,
+          "elapsed_s": 2.827
+        },
+        {
+          "task_id": "HumanEval/135",
+          "ok": false,
+          "elapsed_s": 3.274
+        },
+        {
+          "task_id": "HumanEval/136",
+          "ok": false,
+          "elapsed_s": 4.776
+        },
+        {
+          "task_id": "HumanEval/137",
+          "ok": false,
+          "elapsed_s": 3.224
+        },
+        {
+          "task_id": "HumanEval/138",
+          "ok": true,
+          "elapsed_s": 2.129
+        },
+        {
+          "task_id": "HumanEval/139",
+          "ok": false,
+          "elapsed_s": 2.675
+        },
+        {
+          "task_id": "HumanEval/140",
+          "ok": false,
+          "elapsed_s": 8.738
+        },
+        {
+          "task_id": "HumanEval/141",
+          "ok": false,
+          "elapsed_s": 6.944
+        },
+        {
+          "task_id": "HumanEval/142",
+          "ok": true,
+          "elapsed_s": 11.446
+        },
+        {
+          "task_id": "HumanEval/143",
+          "ok": true,
+          "elapsed_s": 7.173
+        },
+        {
+          "task_id": "HumanEval/144",
+          "ok": false,
+          "elapsed_s": 4.347
+        },
+        {
+          "task_id": "HumanEval/145",
+          "ok": false,
+          "elapsed_s": 43.267
+        },
+        {
+          "task_id": "HumanEval/146",
+          "ok": false,
+          "elapsed_s": 4.417
+        },
+        {
+          "task_id": "HumanEval/147",
+          "ok": false,
+          "elapsed_s": 5.253
+        },
+        {
+          "task_id": "HumanEval/148",
+          "ok": false,
+          "elapsed_s": 6.687
+        },
+        {
+          "task_id": "HumanEval/149",
+          "ok": false,
+          "elapsed_s": 2.754
+        },
+        {
+          "task_id": "HumanEval/150",
+          "ok": false,
+          "elapsed_s": 44.334
+        },
+        {
+          "task_id": "HumanEval/151",
+          "ok": false,
+          "elapsed_s": 3.033
+        },
+        {
+          "task_id": "HumanEval/152",
+          "ok": true,
+          "elapsed_s": 2.776
+        },
+        {
+          "task_id": "HumanEval/153",
+          "ok": false,
+          "elapsed_s": 17.893
+        },
+        {
+          "task_id": "HumanEval/154",
+          "ok": false,
+          "elapsed_s": 3.397
+        },
+        {
+          "task_id": "HumanEval/155",
+          "ok": true,
+          "elapsed_s": 6.848
+        },
+        {
+          "task_id": "HumanEval/156",
+          "ok": false,
+          "elapsed_s": 20.002
+        },
+        {
+          "task_id": "HumanEval/157",
+          "ok": false,
+          "elapsed_s": 2.966
+        },
+        {
+          "task_id": "HumanEval/158",
+          "ok": false,
+          "elapsed_s": 3.105
+        },
+        {
+          "task_id": "HumanEval/159",
+          "ok": true,
+          "elapsed_s": 4.097
+        },
+        {
+          "task_id": "HumanEval/160",
+          "ok": false,
+          "elapsed_s": 8.23
+        },
+        {
+          "task_id": "HumanEval/161",
+          "ok": true,
+          "elapsed_s": 3.305
+        },
+        {
+          "task_id": "HumanEval/162",
+          "ok": false,
+          "elapsed_s": 2.243
+        },
+        {
+          "task_id": "HumanEval/163",
+          "ok": false,
+          "elapsed_s": 4.145
+        }
+      ]
+    }
+  }
+}

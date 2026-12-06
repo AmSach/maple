@@ -724,7 +724,7 @@ maple/
 - **Direct Binary (4.39 GB 16k Companion)**: [Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF/resolve/main/Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf?download=true)
 
 ### Qwen4-35B-A3B MAPLE (Sub-8GB Flagship & Sub-6GB English Compact, Engram PLE)
-- **GitHub Tooling & Evals**: [AmSach/qwen4-maple](https://github.com/AmSach/qwen4-maple)
+- **Integrated Qwen4 Tooling & Evals**: [`qwen4/`](qwen4/) (consolidated into main MAPLE repository)
 - **Hugging Face Model Repository**: [AmSach/Qwen4-35B-A3B-MAPLE-GGUF](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF)
 - **`128exp` (`7.76 GB` + `11.52 GB` `-00002` Engram, `ncmoe=26`)**: `409.30 t/s pp512`, `21.81 t/s tg128`, `8.05` WT2 PPL (`40ch`), `75.00%` MMLU, `94.00%` ARC-C, `56.25%` MMLU-Pro, `73.00%` GSM8K, `66.00%` MGSM, `26.22%` HumanEval, `100%` Tool/JSON (`--strip-ple` ablation collapses 20ch PPL `8.93 -> 49.52`)
 - **`88exp-EN` (`5.96 GB` pure-English sub-6GB, `ncmoe=12`)**: `816.85 t/s pp512`, `29.26 t/s tg128`, `9.84` WT2 PPL (`40ch`), `57.02%` MMLU, `80.67%` ARC-C, `38.39%` MMLU-Pro, `54.00%` GSM8K, `7.32%` HumanEval, `100%` Tool/JSON

@@ -36,3 +36,12 @@ submissions/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Qwen4 consolidation artifacts
+data/*.parquet
+logs/*.server.log
+logs/*.vram.log
+*.gguf_file
+*.part
+*.part.state
+*.bak
