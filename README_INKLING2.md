@@ -45,8 +45,8 @@ All benchmarks below were empirically measured on an **NVIDIA GeForce RTX 4050 6
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Unpruned UD-IQ3_XXS** | 11.66 GB | 18/49 layers | 12.36 ± 0.59 t/s | 3.38 ± 0.51 t/s | 1.00x | - |
 | **Unpruned UD-IQ2_XXS** | 8.49 GB | 14/49 layers | 83.04 ± 0.50 t/s | 12.13 ± 0.84 t/s | 6.72x pp / 3.59x tg | 1.00x |
-| **MAPLE 64exp-Work (Flagship)** | **4.85 GB** | **49/49 layers (100%)** | **546.41 ± 1.94 t/s** | **35.83 ± 1.17 t/s** | **44.2x pp / 10.6x tg** | **6.58x pp / 2.95x tg** |
-| **MAPLE 56exp-Blended (16k)** | **4.39 GB** | **49/49 layers (100%)** | **550.04 ± 1.34 t/s** | **36.08 ± 0.13 t/s** | **44.5x pp / 10.7x tg** | **6.62x pp / 2.97x tg** |
+| **MAPLE 64exp-Work (Flagship)** | **4.85 GB** | **49/49 layers (100%)** | **546.41 ± 1.94 t/s** | **35.83 ± 1.17 t/s** | **44.2x pp / 10.6x tg** | **6.6x pp / 2.95x tg** |
+| **MAPLE 56exp-Blended (16k)** | **4.39 GB** | **49/49 layers (100%)** | **550.04 ± 1.34 t/s** | **36.08 ± 0.13 t/s** | **44.5x pp / 10.7x tg** | **6.6x pp / 2.97x tg** |
 
 Because MAPLE fits 100% of the weights in VRAM, memory bandwidth is no longer throttled across the slow PCIe Gen4 x4 laptop bus. Text generation speeds jump from an unusable 3.38 tokens/second up to **35.8 tokens/second**.
 
@@ -56,20 +56,20 @@ How does MAPLE compare against the unpruned teacher base model and the community
 
 Below is the side-by-side empirical scorecard comparing the unpruned full checkpoints against MAPLE across coding, math, language modeling, and execution throughput on the RTX 4050 6GB Laptop GPU:
 
-| Model / Quantization Variant | Total Parameters (Routed Experts) | Checkpoint Size | 6GB GPU Offload Status | Generation Speed (tg128) | Prompt Speed (pp512) | HumanEval (Python Code) | GSM8K (Math Reasoning) | WikiText-2 PPL (512 ctx) |
+| Model / Quantization Variant | Total Parameters (Routed Experts) | Checkpoint Size | 6GB GPU Offload Status | Generation Speed (tg128) | Prompt Speed (pp512) | HumanEval (50-prob) | GSM8K (50-prob) | WikiText-2 PPL (512 ctx) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Inkling 2 Mini (Teacher / BF16 Base)** | 26.4B (128 exp) | ~53 GB | 0% (Data Center Only) | Cluster Only | Cluster Only | 89.0% - 92.7% | 94.8% - 95.4% | ~12.4 |
-| **Unsloth UD-IQ3_XXS (Unpruned Base)** | 26.4B (128 exp) | 11.66 GB | 18 / 49 layers (Offload Stall) | 3.38 ± 0.51 t/s | 12.36 ± 0.59 t/s | ~82.0% | ~87.5% | ~24.8 |
-| **Unsloth UD-IQ2_XXS (Unpruned Base)** | 26.4B (128 exp) | 8.49 GB | 14 / 49 layers (Offload Stall) | 12.13 ± 0.84 t/s | 83.04 ± 0.50 t/s | ~76.0% - 80.0% | ~81.2% | ~28.5 |
-| **MAPLE 44exp-IQ3_XXS (Naive Sliced Control)** | 16.5B (44 exp / 34.4%) | 4.89 GB | 49 / 49 layers (100% In-VRAM) | 33.1 ± 1.2 t/s | 512.0 ± 2.1 t/s | 0.0% (Routing Collapse) | 0.0% | Collapsed |
-| **MAPLE 64exp-Work IQ2_XXS (Flagship)** | **18.8B (64 exp / 50.0%)** | **4.85 GB** | **49 / 49 layers (100% In-VRAM)** | **35.83 ± 1.17 t/s** | **546.41 ± 1.94 t/s** | **78.0% (Pass@1)** | **22.0% (Pass@1)** | **30.006 ± 0.876** |
-| **MAPLE 56exp-Blended IQ2_XXS (16k Companion)** | **17.4B (56 exp / 43.8%)** | **4.39 GB** | **49 / 49 layers (100% In-VRAM)** | **36.08 ± 0.13 t/s** | **550.04 ± 1.34 t/s** | **72.0% (Pass@1)** | **18.0% (Pass@1)** | **31.420 ± 0.910** |
+| **Inkling 2 Mini (Upstream BF16)** | 26.4B (128 exp) | ~53 GB | 0% (Data Center Only) | Cluster Only | Cluster Only | Not Reported (79.2% SWE-v) | Not Reported (84.5% ARC-v1) | Not Reported |
+| **Unsloth UD-IQ3_XXS (Unpruned Base)** | 26.4B (128 exp) | 11.66 GB | 18 / 49 layers (Offload Stall) | 3.38 ± 0.51 t/s | 12.36 ± 0.59 t/s | Not Run (Offload) | Not Run (Offload) | Not Run |
+| **Unsloth UD-IQ2_XXS (Unpruned Base)** | 26.4B (128 exp) | 8.49 GB | 14 / 49 layers (Offload Stall) | 12.13 ± 0.84 t/s | 83.04 ± 0.50 t/s | Not Run (Offload) | Not Run (Offload) | Not Run |
+| **MAPLE 44exp-IQ3_XXS (Naive Sliced Control)** | 16.5B (44 exp / 34.4%) | 4.89 GB | 49 / 49 layers (100% In-VRAM) | Not Benched (`llama-bench`) | Not Benched | 0.0% (`0/25`, Loop Collapse) | 0.0% (`0/25`, Refused) | Not Measured |
+| **MAPLE 64exp-Work IQ2_XXS (Flagship)** | **18.8B (64 exp / 50.0%)** | **4.85 GB** | **49 / 49 layers (100% In-VRAM)** | **35.83 ± 1.17 t/s** | **546.41 ± 1.94 t/s** | **78.0% (`39/50`)** | **22.0% (`11/50`)** | **30.006 ± 0.876** (`40ch`) |
+| **MAPLE 56exp-Blended IQ2_XXS (16k Companion)** | **17.4B (56 exp / 43.8%)** | **4.39 GB** | **49 / 49 layers (100% In-VRAM)** | **36.08 ± 0.13 t/s** | **550.04 ± 1.34 t/s** | **60.0% (`30/50`)** | **14.0% (`7/50`)** | **26.94 ± 0.77** (`40ch`; `30.81` @ `20ch`) |
 
 #### Key Takeaways & Explicit Trade-offs:
-1. **Retention of Algorithmic Code Capability:** MAPLE 64exp retains **78.0% HumanEval@50**, preserving over 85% of the unpruned teacher model's coding accuracy and essentially matching unpruned IQ2 (~76-80%), while eliminating 6.81 GB of unroutable parameters.
-2. **Speedup Over Unpruned Quantizations:** On a 6GB laptop GPU, unpruned `UD-IQ3_XXS` and `UD-IQ2_XXS` cannot fit into VRAM. Because the GPU must constantly page weights across the narrow PCIe Gen4 x4 bus, generation crawls at 3.38 t/s and 12.13 t/s. MAPLE's 100% In-VRAM offload yields a **10.6x speedup** over unpruned IQ3 and a **2.95x speedup** over unpruned IQ2.
-3. **Explicit Pruning of Arithmetic Calculation Experts:** To fit Inkling 2 Mini into a strictly Sub-5GB footprint (4.85 GB) running 100% In-VRAM, 64 of 128 routed experts per layer were pruned. The calibration manifold was targeted specifically at software engineering and systems coding. Consequently, **numerical arithmetic and multi-step calculation experts were intentionally excised** in favor of preserving core code synthesis and logical reasoning. Users should be aware that while Python/C++ code generation remains high (78.0% HumanEval), raw arithmetic problem solving drops to 22.0% on GSM8K due to the pruned calculation experts.
-4. **Spatial Reasoning (ARC-AGI):** On visual-spatial grid transformations (ARC-AGI v1 and v2), all sub-5GB quantized looped variants score 0.0%, demonstrating that dense visual grid reasoning requires uncompressed higher-precision expert representations.
+1. **Retention of Algorithmic Code Capability:** MAPLE 64exp achieves **78.0% HumanEval (`39/50`)** in 100% In-VRAM execution, eliminating PCIe weight paging across all 49 layers.
+2. **Speedup Over Unpruned Quantizations:** On a 6GB laptop GPU, unpruned `UD-IQ3_XXS` and `UD-IQ2_XXS` cannot fit into VRAM. Because the GPU must constantly page weights across the narrow PCIe bus, generation crawls at 3.38 t/s and 12.13 t/s (`11.11 ± 0.41 t/s` at `-ncmoe 16`). MAPLE's 100% In-VRAM residency yields a **10.6x speedup** over unpruned IQ3 and a **2.95x speedup** over unpruned IQ2 (`-ncmoe 14`).
+3. **Explicit Pruning of Arithmetic Calculation Experts:** To fit Inkling 2 Mini into a strictly Sub-5GB footprint (4.85 GB) running 100% In-VRAM, 64 of 128 routed experts per layer were pruned. The calibration manifold was targeted specifically at software engineering and systems coding. Consequently, **numerical arithmetic and multi-step calculation experts were intentionally excised** in favor of preserving core code synthesis and logical reasoning. Users should be aware that while Python/C++ code generation remains strong (78.0% HumanEval@50), arithmetic problem solving drops to 22.0% on GSM8K@50 (`11/50`) due to the pruned calculation experts.
+4. **Spatial Reasoning (ARC-AGI):** On visual-spatial grid transformations (ARC-AGI v1 and v2), sub-5GB quantized 64exp scores 0.0% (`0/50`), demonstrating that visual grid reasoning collapses under 2-bit quantization and 50% pruning.
 
 ### 3. VRAM Consumption Profile on 6GB GPU
 

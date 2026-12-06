@@ -208,12 +208,12 @@
 
       <!-- Main Headline -->
       <h1 class="text-4xl sm:text-6xl md:text-7xl font-extrabold tracking-tight text-white leading-[1.08] mb-6">
-        Run Gemma 4 26B <span class="bg-gradient-to-r from-brand-400 via-indigo-200 to-accent-emerald bg-clip-text text-transparent">100% In-VRAM</span> at 45.4 TPS on a 6GB Laptop GPU.
+        Run Gemma 4 26B <span class="bg-gradient-to-r from-brand-400 via-indigo-200 to-accent-emerald bg-clip-text text-transparent">100% In-VRAM</span> at up to 52.1 TPS on a 6GB GPU.
       </h1>
 
       <!-- Subheadline -->
       <p class="text-lg md:text-xl text-slate-400 font-normal leading-relaxed max-w-3xl mx-auto mb-10">
-        Manifold-Activated Pruning of Latent Experts (MAPLE) compresses 128-expert fine-grained MoE architectures down to 4.75 GB (1.48 effective BPW), eliminating PCIe system-RAM paging stalls forever.
+        Manifold-Activated Pruning of Latent Experts (MAPLE) compresses 128-expert fine-grained MoE architectures down to 4.75 GB (3.46 BPW across 10.95B retained parameters), eliminating PCIe system-RAM paging stalls.
       </p>
 
       <!-- Primary CTAs -->
@@ -268,8 +268,8 @@
         <div class="outer-bezel">
           <div class="inner-core p-5">
             <div class="text-xs font-mono text-slate-500 uppercase tracking-wider mb-1">Quantization</div>
-            <div class="text-2xl sm:text-3xl font-extrabold text-white">1.48 <span class="text-xs font-normal text-slate-400">BPW</span></div>
-            <div class="text-xs text-slate-400 mt-1">IQ2_XXS calibrated via imatrix</div>
+            <div class="text-2xl sm:text-3xl font-extrabold text-white">3.46 <span class="text-xs font-normal text-slate-400">BPW</span></div>
+            <div class="text-xs text-slate-400 mt-1">IQ2_XXS / IQ4_NL on 10.95B retained</div>
           </div>
         </div>
 
@@ -292,11 +292,11 @@
         </div>
         <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Full Multi-Model Benchmark Comparison</h2>
         <p class="text-slate-400 text-sm sm:text-base mt-3 max-w-3xl mx-auto">
-          MAPLE evaluated across three distinct sparse architectures: Gemma 4 26B, DeepSeek-Coder-V2-Lite, and Inkling 2 Mini (looped MoE). Ground-truth empirical metrics comparing unpruned baselines against MAPLE Sub-5GB running 100% In-VRAM on a 6GB laptop GPU.
+          MAPLE evaluated across four distinct sparse architectures: Gemma 4 26B, DeepSeek-Coder-V2-Lite, Inkling 2 Mini (looped MoE), and Qwen4-35B-A3B. Ground-truth empirical metrics comparing unpruned baselines against MAPLE Sub-5GB running 100% In-VRAM on a 6GB laptop GPU (and Hybrid GPU+CPU Engram offloading for Qwen4-35B-A3B).
         </p>
 
         <!-- Interactive Model Switcher Tabs -->
-        <div class="flex flex-wrap items-center justify-center gap-2 mt-8 p-1.5 rounded-2xl bg-white/5 border border-white/10 max-w-2xl mx-auto backdrop-blur-xl">
+        <div class="flex flex-wrap items-center justify-center gap-2 mt-8 p-1.5 rounded-2xl bg-white/5 border border-white/10 max-w-4xl mx-auto backdrop-blur-xl">
           <button id="tab-btn-gemma" onclick="switchModelTab('gemma')" class="model-tab-btn active px-4 py-2.5 rounded-xl text-xs font-semibold font-mono bg-white text-black transition-all shadow-md">
             Gemma 4 26B (4.75 GB)
           </button>
@@ -305,6 +305,9 @@
           </button>
           <button id="tab-btn-inkling" onclick="switchModelTab('inkling')" class="model-tab-btn px-4 py-2.5 rounded-xl text-xs font-semibold font-mono text-slate-400 hover:text-white transition-all">
             Inkling 2 Mini Looped (4.85 GB)
+          </button>
+          <button id="tab-btn-qwen4" onclick="switchModelTab('qwen4')" class="model-tab-btn px-4 py-2.5 rounded-xl text-xs font-semibold font-mono text-slate-400 hover:text-white transition-all">
+            Qwen4 35B-A3B (7.76 / 5.96 GB)
           </button>
         </div>
       </div>
@@ -332,101 +335,73 @@
                 <tr class="border-b border-white/10 text-slate-400 uppercase text-[11px]">
                   <th class="py-3 px-3">Benchmark Suite</th>
                   <th class="py-3 px-3">Protocol & Metric</th>
-                  <th class="py-3 px-3">Unpruned FP16</th>
-                  <th class="py-3 px-3">Unpruned Q4_K_M</th>
-                  <th class="py-3 px-3">Unpruned IQ2_XXS</th>
-                  <th class="py-3 px-3 text-accent-emerald font-bold">MAPLE Sub-5GB</th>
-                  <th class="py-3 px-3 text-brand-400">Retention vs IQ2</th>
-                  <th class="py-3 px-3">Domain Type</th>
+                  <th class="py-3 px-3">Upstream / Base</th>
+                  <th class="py-3 px-3">MAPLE k'=32 (3.71 GB)</th>
+                  <th class="py-3 px-3 text-accent-emerald font-bold">MAPLE k'=48 (4.75 GB)</th>
+                  <th class="py-3 px-3 text-brand-400">McNemar / Comparison</th>
+                  <th class="py-3 px-3">Notes</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-white/5 text-slate-300">
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">HumanEval</td>
-                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1</td>
-                  <td class="py-3 px-3">64.6%</td>
-                  <td class="py-3 px-3">63.8%</td>
-                  <td class="py-3 px-3">61.6%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">60.5%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">98.2%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Code)</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=164)</td>
+                  <td class="py-3 px-3">LiveCodeBench v6: 77.1%*</td>
+                  <td class="py-3 px-3">50.00% (82/164)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">71.95% (118/164)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-semibold">p = 1.49e-9</td>
+                  <td class="py-3 px-3 text-slate-400">In-Domain Code</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">MBPP</td>
-                  <td class="py-3 px-3 text-slate-400">3-shot Pass@1</td>
-                  <td class="py-3 px-3">68.2%</td>
-                  <td class="py-3 px-3">66.5%</td>
-                  <td class="py-3 px-3">63.8%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">62.1%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">97.3%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Code)</td>
+                  <td class="py-3 px-3 font-semibold text-white">MBPP Test</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=257)</td>
+                  <td class="py-3 px-3">Not Reported*</td>
+                  <td class="py-3 px-3">56.42% (145/257)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">65.37% (168/257)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-semibold">p = 0.00592</td>
+                  <td class="py-3 px-3 text-slate-400">In-Domain Code</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">GSM8K</td>
-                  <td class="py-3 px-3 text-slate-400">8-shot CoT Acc</td>
-                  <td class="py-3 px-3">78.4%</td>
-                  <td class="py-3 px-3">76.8%</td>
-                  <td class="py-3 px-3">72.5%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">70.9%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">97.8%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Math)</td>
+                  <td class="py-3 px-3 font-semibold text-white">GSM8K Test</td>
+                  <td class="py-3 px-3 text-slate-400">CoT Exact (N=250)</td>
+                  <td class="py-3 px-3">AIME 2026: 88.3%*</td>
+                  <td class="py-3 px-3">3.60% (9/250)</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">18.80% (47/250)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-semibold">p = 3.24e-8</td>
+                  <td class="py-3 px-3 text-slate-400">Quant + Pruning Loss</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">MATH</td>
-                  <td class="py-3 px-3 text-slate-400">4-shot CoT Acc</td>
-                  <td class="py-3 px-3">42.6%</td>
-                  <td class="py-3 px-3">40.8%</td>
-                  <td class="py-3 px-3">36.2%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">35.1%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">97.0%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Math)</td>
+                  <td class="py-3 px-3 font-semibold text-white">MGSM</td>
+                  <td class="py-3 px-3 text-slate-400">5 Langs (N=150)</td>
+                  <td class="py-3 px-3">MMMLU: 86.3%*</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">10.67% (16/150)</td>
+                  <td class="py-3 px-3 text-slate-400 font-semibold">[6.00, 16.00] CI</td>
+                  <td class="py-3 px-3 text-slate-400">Multilingual Math</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">MMLU</td>
-                  <td class="py-3 px-3 text-slate-400">5-shot Accuracy</td>
-                  <td class="py-3 px-3">75.2%</td>
-                  <td class="py-3 px-3">73.9%</td>
-                  <td class="py-3 px-3">68.7%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">66.4%</td>
-                  <td class="py-3 px-3 text-slate-300 font-semibold">96.7%</td>
-                  <td class="py-3 px-3 text-slate-400">General STEM</td>
-                </tr>
-                <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">ARC-Challenge</td>
-                  <td class="py-3 px-3 text-slate-400">25-shot Accuracy</td>
-                  <td class="py-3 px-3">69.8%</td>
-                  <td class="py-3 px-3">68.4%</td>
-                  <td class="py-3 px-3">64.5%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">63.2%</td>
-                  <td class="py-3 px-3 text-slate-300 font-semibold">98.0%</td>
-                  <td class="py-3 px-3 text-slate-400">General Reasoning</td>
-                </tr>
-                <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">HellaSwag</td>
-                  <td class="py-3 px-3 text-slate-400">10-shot Accuracy</td>
-                  <td class="py-3 px-3">86.4%</td>
-                  <td class="py-3 px-3">85.1%</td>
-                  <td class="py-3 px-3">81.2%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">79.5%</td>
-                  <td class="py-3 px-3 text-slate-300 font-semibold">97.9%</td>
-                  <td class="py-3 px-3 text-slate-400">Broad Context</td>
+                  <td class="py-3 px-3 font-semibold text-white">WikiText-2 PPL</td>
+                  <td class="py-3 px-3 text-slate-400">40 Chunks (c=512 &darr;)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">63,711.78</td>
+                  <td class="py-3 px-3 text-slate-300 font-bold">50,457.28</td>
+                  <td class="py-3 px-3 text-slate-400 font-semibold">TechVal: 574.74</td>
+                  <td class="py-3 px-3 text-slate-400">OOD Prose Surge</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Container Size</td>
                   <td class="py-3 px-3 text-slate-400">Physical GGUF Disk</td>
-                  <td class="py-3 px-3">52.0 GB</td>
-                  <td class="py-3 px-3">16.4 GB</td>
-                  <td class="py-3 px-3">9.92 GB</td>
+                  <td class="py-3 px-3">50.4 GB (BF16) / 16.95 GB (UD-Q4)</td>
+                  <td class="py-3 px-3">3.71 GB</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">4.75 GB</td>
-                  <td class="py-3 px-3 text-accent-emerald">2.09x smaller</td>
+                  <td class="py-3 px-3 text-accent-emerald">2.09x vs 9.92 GB Base</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">RTX 4050 Residency</td>
                   <td class="py-3 px-3 text-slate-400">6GB VRAM Allocation</td>
-                  <td class="py-3 px-3 text-rose-400">0% (OOM)</td>
-                  <td class="py-3 px-3">33.3%</td>
-                  <td class="py-3 px-3">46.7% (-ngl 16) / CPU MoE (1.67GB)</td>
+                  <td class="py-3 px-3 text-rose-400">0% (BF16) / 16L (-ngl 16)</td>
+                  <td class="py-3 px-3">100.0% (30/30)</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (30/30)</td>
                   <td class="py-3 px-3 text-accent-emerald">Full In-VRAM</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
@@ -434,11 +409,10 @@
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Generation Speed</td>
                   <td class="py-3 px-3 text-slate-400">RTX 4050 Tokens/sec</td>
-                  <td class="py-3 px-3 text-rose-400">0.0 TPS</td>
-                  <td class="py-3 px-3">3.2 TPS</td>
-                  <td class="py-3 px-3">6.9 TPS (-ngl 16) / 14.5 TPS (-ncmoe)</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">41.5 - 52.1 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">6.02x Speedup (2.86x vs CPU MoE)</td>
+                  <td class="py-3 px-3">6.9 TPS (-ngl 16 CLI) / 12.96 (Ph.2)</td>
+                  <td class="py-3 px-3">52.67 TPS (Ph.2)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">41.5 (b10709) / 52.1 TPS (Ph.2)</td>
+                  <td class="py-3 px-3 text-accent-emerald">6.02x CLI / 4.02x Ph.2</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
               </tbody>
@@ -446,8 +420,8 @@
           </div>
 
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
-            <span>* Measured natively via llama.cpp on NVIDIA GeForce RTX 4050 6GB Laptop GPU (CUDA backend, Windows 11).</span>
-            <span>Pruning 80 of 128 fine-grained experts eliminates 52.2% of physical weights.</span>
+            <span>* Upstream BF16 non-thinking scores follow arXiv:2607.02770v2. Local runs use greedy decoding (T=0.0, thinking disabled) on RTX 4050 6GB.</span>
+            <span>Pruning 80 of 128 routed experts reduces physical size by 52.2% (9.92 GB to 4.75 GB).</span>
           </div>
 
           <div class="mt-4 p-4 rounded-xl bg-brand-500/5 border border-brand-500/20 text-xs font-mono text-slate-300">
@@ -456,7 +430,7 @@
               <span>Calibration Specialization & Arithmetic Circuits Note</span>
             </div>
             <p class="text-slate-400 leading-relaxed">
-              When calibrating on programming and software engineering corpora without explicit arithmetic drill problems, long-tail experts dedicated to grade-school mental calculation are excised in favor of Python algorithmic syntax and programming logic (HumanEval 60.5% - 78.0%). This trade-off is intentional for code generation under 6GB VRAM limits. For deployment workloads requiring high arithmetic retention, calibrating on mixed mathematical traces preserves arithmetic circuits.
+              Calibrating on programming and software engineering corpora without explicit arithmetic drill problems preserves algorithmic coding synthesis (71.95% HumanEval, 65.37% MBPP on Gemma 4 k'=48; 78.0% HumanEval@50 on Inkling 2 Mini 64exp), while trading off uncalibrated multi-step arithmetic (18.80% GSM8K) and OOD prose perplexity.
             </p>
           </div>
         </div>
@@ -488,89 +462,89 @@
                   <th class="py-3 px-3">Unpruned BF16 Base</th>
                   <th class="py-3 px-3">Unpruned Q4_K_M</th>
                   <th class="py-3 px-3">Unpruned IQ2_XXS</th>
-                  <th class="py-3 px-3 text-brand-400 font-bold">MAPLE Sub-5GB (54exp)</th>
-                  <th class="py-3 px-3 text-accent-emerald">Retention vs IQ2</th>
-                  <th class="py-3 px-3">Domain Type</th>
+                  <th class="py-3 px-3 text-brand-400 font-bold">MAPLE k'=54 (4.83 GB)</th>
+                  <th class="py-3 px-3 text-accent-emerald">MAPLE k'=48 (4.34 GB)</th>
+                  <th class="py-3 px-3">Notes</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-white/5 text-slate-300">
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">HumanEval</td>
-                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1</td>
-                  <td class="py-3 px-3">81.1%</td>
-                  <td class="py-3 px-3">80.5%</td>
-                  <td class="py-3 px-3">79.3%</td>
-                  <td class="py-3 px-3 text-brand-400 font-bold">78.7%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">99.2%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Code)</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=164)</td>
+                  <td class="py-3 px-3">81.1% (FP16*)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">20.12% (33/164)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">12.80% (21/164) [2k] / 9.76% [200k]</td>
+                  <td class="py-3 px-3 text-slate-400">IQ2_XXS + Pruning</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">MBPP</td>
-                  <td class="py-3 px-3 text-slate-400">3-shot Pass@1</td>
-                  <td class="py-3 px-3">74.6%</td>
-                  <td class="py-3 px-3">73.8%</td>
-                  <td class="py-3 px-3">72.9%</td>
-                  <td class="py-3 px-3 text-brand-400 font-bold">72.1%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">98.9%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Code)</td>
+                  <td class="py-3 px-3 font-semibold text-white">MBPP Test</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=257)</td>
+                  <td class="py-3 px-3">68.8% (MBPP+*)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">28.79% (74/257)</td>
+                  <td class="py-3 px-3 text-slate-300 font-semibold">22.57% (58/257) [2k]</td>
+                  <td class="py-3 px-3 text-slate-400">50% MoE Slice (-ncmoe 0)</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">GSM8K</td>
-                  <td class="py-3 px-3 text-slate-400">8-shot CoT Acc</td>
-                  <td class="py-3 px-3">78.8%</td>
-                  <td class="py-3 px-3">77.2%</td>
-                  <td class="py-3 px-3">75.4%</td>
-                  <td class="py-3 px-3 text-brand-400 font-bold">74.2%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">98.4%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Math)</td>
+                  <td class="py-3 px-3 font-semibold text-white">GSM8K Test</td>
+                  <td class="py-3 px-3 text-slate-400">CoT Exact (N=250)</td>
+                  <td class="py-3 px-3">86.4% (FP16*)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">8.80% (22/250)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">2.40% [2k] / 10.00% (25/250) [200k]</td>
+                  <td class="py-3 px-3 text-slate-400">200k Holm p = 0.0126 vs 2k</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
-                  <td class="py-3 px-3 font-semibold text-white">MATH</td>
-                  <td class="py-3 px-3 text-slate-400">4-shot CoT Acc</td>
-                  <td class="py-3 px-3">42.4%</td>
-                  <td class="py-3 px-3">41.1%</td>
-                  <td class="py-3 px-3">40.5%</td>
-                  <td class="py-3 px-3 text-brand-400 font-bold">39.8%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">98.3%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Math)</td>
+                  <td class="py-3 px-3 font-semibold text-white">WikiText-2 / MGSM PPL</td>
+                  <td class="py-3 px-3 text-slate-400">40 Chunks (c=512 &darr;)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">23.08 / 11.08</td>
+                  <td class="py-3 px-3 text-slate-300 font-semibold">32.76 / 14.83 [2k] | 21.90 / 9.42 [200k]</td>
+                  <td class="py-3 px-3 text-slate-400">Cumulative Energy 21.55 / 8.96</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Container Size</td>
                   <td class="py-3 px-3 text-slate-400">Physical GGUF Disk</td>
-                  <td class="py-3 px-3">31.4 GB</td>
-                  <td class="py-3 px-3">8.57 GB</td>
+                  <td class="py-3 px-3">31.4 GB / 10.36 GB Q4</td>
+                  <td class="py-3 px-3">8.57 GB (IQ4_XS)</td>
                   <td class="py-3 px-3">5.64 GB</td>
-                  <td class="py-3 px-3 text-brand-400 font-bold">4.50 GB</td>
-                  <td class="py-3 px-3 text-accent-emerald">Fits 6GB VRAM</td>
-                  <td class="py-3 px-3 text-slate-400">Systems Metric</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">4.83 GB (4.50 GiB)</td>
+                  <td class="py-3 px-3 text-accent-emerald">4.34 GB</td>
+                  <td class="py-3 px-3 text-slate-400">Fits 6GB VRAM</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">RTX 4050 Residency</td>
                   <td class="py-3 px-3 text-slate-400">6GB VRAM Allocation</td>
-                  <td class="py-3 px-3 text-rose-400">0% (OOM)</td>
-                  <td class="py-3 px-3">59.3% (Partial)</td>
-                  <td class="py-3 px-3">92.6% (-ngl 25) / CPU MoE (376 MiB)</td>
+                  <td class="py-3 px-3 text-rose-400">0% / Offload</td>
+                  <td class="py-3 px-3">Hybrid / 14 MoE CPU</td>
+                  <td class="py-3 px-3">-ngl 25 / -ncmoe 3</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (27/27)</td>
-                  <td class="py-3 px-3 text-accent-emerald">Full In-VRAM</td>
-                  <td class="py-3 px-3 text-slate-400">Systems Metric</td>
+                  <td class="py-3 px-3 text-accent-emerald">100.0% (27/27)</td>
+                  <td class="py-3 px-3 text-slate-400">Zero Host Offload</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Generation Speed</td>
-                  <td class="py-3 px-3 text-slate-400">RTX 4050 Tokens/sec</td>
-                  <td class="py-3 px-3 text-rose-400">0.0 TPS</td>
-                  <td class="py-3 px-3">16.8 TPS</td>
-                  <td class="py-3 px-3">40.8 TPS (-ngl 25) / 12.7 TPS (-ncmoe 26)</td>
-                  <td class="py-3 px-3 text-accent-emerald font-bold">99.9 - 101.0 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">2.47x - 7.97x Speedup</td>
-                  <td class="py-3 px-3 text-slate-400">Systems Metric</td>
+                  <td class="py-3 px-3 text-slate-400">RTX 4050 (n=32, r=10)</td>
+                  <td class="py-3 px-3 text-rose-400">OOM</td>
+                  <td class="py-3 px-3">18.61 / 26.23 TPS</td>
+                  <td class="py-3 px-3">59.31 (-ngl 25) / 78.51 (-ncmoe 3)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">101.08 ± 0.90 TPS</td>
+                  <td class="py-3 px-3 text-accent-emerald">99.89 ± 1.17 TPS</td>
+                  <td class="py-3 px-3 text-slate-400">1.29x vs -ncmoe 3 / 6.71x vs -ncmoe 26</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
-            <span>* Measured via llama.cpp mainline with Multi-head Latent Attention (MLA) and Flash Attention enabled.</span>
-            <span>Retaining 54 of 64 routed experts + 2 shared invariant experts preserves 98%+ coding accuracy.</span>
+            <span>* Upstream DeepSeek-Coder-V2-Lite-Instruct FP16 metrics follow arXiv:2406.11931 (Zhu et al.). Hardware speeds reflect Phase 2 llama-bench (r=10).</span>
+            <span>Stage 2 (k'=48 across 28 controlled configs &amp; 34 paired McNemar tests): 200k corpus calibration beats Random on GSM8K (10.00% vs 3.20%, Holm p = 0.0486).</span>
           </div>
         </div>
       </div>
@@ -598,54 +572,54 @@
                 <tr class="border-b border-white/10 text-slate-400 uppercase text-[11px]">
                   <th class="py-3 px-3">Benchmark Suite</th>
                   <th class="py-3 px-3">Protocol & Metric</th>
-                  <th class="py-3 px-3">Teacher BF16 Base</th>
+                  <th class="py-3 px-3">Teacher BF16 Ref.*</th>
                   <th class="py-3 px-3">Unpruned UD-IQ3_XXS</th>
                   <th class="py-3 px-3">Unpruned UD-IQ2_XXS</th>
-                  <th class="py-3 px-3 text-emerald-400 font-bold">MAPLE 64exp Flagship</th>
-                  <th class="py-3 px-3 text-accent-emerald">Retention vs IQ3</th>
-                  <th class="py-3 px-3">Domain Type</th>
+                  <th class="py-3 px-3 text-emerald-400 font-bold">MAPLE 64exp Work</th>
+                  <th class="py-3 px-3 text-accent-emerald">MAPLE 56exp Blended</th>
+                  <th class="py-3 px-3">Domain / Note</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-white/5 text-slate-300">
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">HumanEval</td>
-                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (50 tasks)</td>
-                  <td class="py-3 px-3">89.0% - 92.7%</td>
-                  <td class="py-3 px-3">~82.0%</td>
-                  <td class="py-3 px-3">~78.0%</td>
-                  <td class="py-3 px-3 text-emerald-400 font-bold">78.0%</td>
-                  <td class="py-3 px-3 text-accent-emerald font-semibold">95.1%</td>
-                  <td class="py-3 px-3 text-slate-400">In-Domain (Python Code)</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=50)</td>
+                  <td class="py-3 px-3">79.2% SWE-v*</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3 text-emerald-400 font-bold">78.0% (39/50)</td>
+                  <td class="py-3 px-3 text-slate-300 font-semibold">60.0% (30/50)</td>
+                  <td class="py-3 px-3 text-slate-400">In-Domain Code</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">WikiText-2 PPL</td>
-                  <td class="py-3 px-3 text-slate-400">40 Chunks (512 ctx &darr;)</td>
-                  <td class="py-3 px-3">~12.4</td>
-                  <td class="py-3 px-3">~24.8</td>
-                  <td class="py-3 px-3">~28.5</td>
-                  <td class="py-3 px-3 text-emerald-400 font-bold">30.006 ± 0.88</td>
-                  <td class="py-3 px-3 text-slate-300 font-semibold">Stable</td>
+                  <td class="py-3 px-3 text-slate-400">40 Chunks (c=512 &darr;)</td>
+                  <td class="py-3 px-3">Not Reported</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3 text-emerald-400 font-bold">30.01 ± 0.88 (40ch)</td>
+                  <td class="py-3 px-3 text-slate-300 font-semibold">26.94 ± 0.77 (40ch)</td>
                   <td class="py-3 px-3 text-slate-400">General Language</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">GSM8K</td>
-                  <td class="py-3 px-3 text-slate-400">Exact Number Match (50 tasks)</td>
-                  <td class="py-3 px-3">94.8% - 95.4%</td>
-                  <td class="py-3 px-3">~87.5%</td>
-                  <td class="py-3 px-3">~81.2%</td>
-                  <td class="py-3 px-3 text-emerald-400 font-bold">22.0%*</td>
-                  <td class="py-3 px-3 text-slate-400 font-semibold">Low Budget</td>
-                  <td class="py-3 px-3 text-slate-400">Math Problem Solving</td>
+                  <td class="py-3 px-3 text-slate-400">Exact Match (N=50)</td>
+                  <td class="py-3 px-3">66.9% LongBench v2*</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3">Not Run (Offload)</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">22.0% (11/50)</td>
+                  <td class="py-3 px-3 text-slate-300 font-semibold">14.0% (7/50)</td>
+                  <td class="py-3 px-3 text-slate-400">Math Excised</td>
                 </tr>
                 <tr class="hover:bg-white/[0.02] transition-colors">
                   <td class="py-3 px-3 font-semibold text-white">ARC-AGI (v1 & v2)</td>
-                  <td class="py-3 px-3 text-slate-400">Grid Exact Match (40 tasks)</td>
-                  <td class="py-3 px-3">~2% - 5%</td>
-                  <td class="py-3 px-3">0.0%</td>
-                  <td class="py-3 px-3">0.0%</td>
+                  <td class="py-3 px-3 text-slate-400">Grid Match</td>
+                  <td class="py-3 px-3">84.5% / 49.3%*</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3">Not Run</td>
                   <td class="py-3 px-3 text-slate-400 font-bold">0.0%</td>
                   <td class="py-3 px-3 text-slate-500 font-semibold">-</td>
-                  <td class="py-3 px-3 text-slate-400">Visual Grid Reasoning</td>
+                  <td class="py-3 px-3 text-slate-400">Visual Grid Collapse</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Container Size</td>
@@ -654,7 +628,7 @@
                   <td class="py-3 px-3">11.66 GB</td>
                   <td class="py-3 px-3">8.49 GB</td>
                   <td class="py-3 px-3 text-emerald-400 font-bold">4.85 GB</td>
-                  <td class="py-3 px-3 text-accent-emerald">58.4% smaller</td>
+                  <td class="py-3 px-3 text-accent-emerald">4.39 GB (16k ctx)</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
@@ -664,8 +638,8 @@
                   <td class="py-3 px-3">36.7% (18/49 layers)</td>
                   <td class="py-3 px-3">28.6% (14/49 layers)</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (49/49)</td>
-                  <td class="py-3 px-3 text-accent-emerald">Full In-VRAM</td>
-                  <td class="py-3 px-3 text-slate-400">Systems Metric</td>
+                  <td class="py-3 px-3 text-accent-emerald">100.0% (49/49)</td>
+                  <td class="py-3 px-3 text-slate-400">Zero Host Offload</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Prompt Processing (pp512)</td>
@@ -674,8 +648,8 @@
                   <td class="py-3 px-3">12.36 ± 0.59 TPS</td>
                   <td class="py-3 px-3">83.04 ± 0.50 TPS</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">546.41 ± 1.94 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">44.2x Speedup vs IQ3</td>
-                  <td class="py-3 px-3 text-slate-400">Systems Metric</td>
+                  <td class="py-3 px-3 text-accent-emerald">550.04 ± 1.34 TPS</td>
+                  <td class="py-3 px-3 text-slate-400">44.2x-44.5x vs IQ3</td>
                 </tr>
                 <tr class="bg-white/[0.04] font-semibold">
                   <td class="py-3 px-3 text-white">Text Generation (tg128)</td>
@@ -684,7 +658,7 @@
                   <td class="py-3 px-3">3.38 ± 0.51 TPS</td>
                   <td class="py-3 px-3">12.13 ± 0.84 TPS</td>
                   <td class="py-3 px-3 text-accent-emerald font-bold">35.83 ± 1.17 TPS</td>
-                  <td class="py-3 px-3 text-accent-emerald">10.6x Speedup vs IQ3</td>
+                  <td class="py-3 px-3 text-accent-emerald">36.08 ± 0.13 TPS (10.7x vs IQ3)</td>
                   <td class="py-3 px-3 text-slate-400">Systems Metric</td>
                 </tr>
               </tbody>
@@ -693,7 +667,150 @@
 
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
             <span>* Measured natively via llama.cpp b12774+ on NVIDIA RTX 4050 Laptop GPU (49/49 layers offloaded, Q8_0 KV cache).</span>
-            <span>Arithmetic calculation experts were intentionally excised in calibration to preserve 78.0% HumanEval coding capability within the Sub-5GB footprint.</span>
+            <span>64exp-Work retains 78.0% HumanEval@50 (4.85 GB); 56exp-Blended retains 60.0% HumanEval@50 &amp; 26.94 PPL (4.39 GB, 16k ctx).</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL 4: Qwen4-35B-A3B -->
+      <div id="panel-qwen4" class="model-panel outer-bezel mb-8 hidden">
+        <div class="inner-core p-6 sm:p-8">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-white/5">
+            <div>
+              <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                <i data-lucide="cpu" class="w-5 h-5 text-brand-400"></i>
+                Qwen4-35B-A3B (qwen4exp, 256 &rarr; 128 / 88 Experts + Shared Engram PLE)
+              </h3>
+              <p class="text-xs font-mono text-slate-400 mt-1">Hybrid GPU+CPU Execution (ncmoe=26/12, lazy-mode, Shared -00002 Engram 11.52 GB)</p>
+            </div>
+            <a href="https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl text-xs font-mono bg-white/5 border border-white/10 text-slate-200 hover:bg-white/10 transition-colors flex items-center gap-2 shrink-0">
+              <span>HF Qwen4 Weights</span>
+              <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            </a>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs font-mono border-collapse min-w-[820px]">
+              <thead>
+                <tr class="border-b border-white/10 text-slate-400 uppercase text-[11px]">
+                  <th class="py-3 px-3">Benchmark Suite</th>
+                  <th class="py-3 px-3">Protocol &amp; Metric</th>
+                  <th class="py-3 px-3">Source 256exp (UD-IQ2_S)</th>
+                  <th class="py-3 px-3 text-accent-emerald font-bold">MAPLE k'=128 (7.76 GB)</th>
+                  <th class="py-3 px-3 text-brand-400 font-bold">MAPLE k'=88-EN (5.96 GB)</th>
+                  <th class="py-3 px-3">--strip-ple Ablation</th>
+                  <th class="py-3 px-3">Delta / Bakeoff</th>
+                  <th class="py-3 px-3">Notes</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-white/5 text-slate-300">
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">WikiText-2 PPL</td>
+                  <td class="py-3 px-3 text-slate-400">40 Chunks (c=512 &darr;)</td>
+                  <td class="py-3 px-3">6.90 ± 0.24 (20ch)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">8.05 ± 0.21 (40ch)</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">9.84 ± 0.26 (40ch)</td>
+                  <td class="py-3 px-3 text-rose-400">49.52 ± 2.42 (20ch)</td>
+                  <td class="py-3 px-3 text-slate-300">gen100 8.93 &lt; blend70 9.21</td>
+                  <td class="py-3 px-3 text-slate-400">Engram PLE Mandatory</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">MMLU</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Dev+Test (N=228)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">75.00% (171/228)</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">57.02% (130/228)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">-17.98 pp (128 to 88)</td>
+                  <td class="py-3 px-3 text-slate-400">40-Layer Hybrid</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">ARC-Challenge</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Test (N=150)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">94.00% (141/150)</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">80.67% (121/150)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">-13.33 pp</td>
+                  <td class="py-3 px-3 text-slate-400">General Knowledge</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">MMLU-Pro</td>
+                  <td class="py-3 px-3 text-slate-400">10-Choice (N=112)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">56.25% (63/112)</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">38.39% (43/112)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">-17.86 pp</td>
+                  <td class="py-3 px-3 text-slate-400">Hard Reasoning</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">GSM8K</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Exact (N=100)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">73.00% (73/100)</td>
+                  <td class="py-3 px-3 text-amber-400 font-bold">54.00% (54/100)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">-19.00 pp</td>
+                  <td class="py-3 px-3 text-slate-400">Thinking Disabled</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">MGSM</td>
+                  <td class="py-3 px-3 text-slate-400">5 Langs (N=100)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">66.00% (66/100)</td>
+                  <td class="py-3 px-3 text-slate-500 font-semibold">Excluded (EN-Only)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">es 80% / ja 70% / fr 75%</td>
+                  <td class="py-3 px-3 text-slate-400">0-Contamination Corpus</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">HumanEval</td>
+                  <td class="py-3 px-3 text-slate-400">0-shot Pass@1 (N=164)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">26.22% (43/164)</td>
+                  <td class="py-3 px-3 text-rose-400 font-bold">7.32% (12/164)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">-18.90 pp (Sub-6 Cliff)</td>
+                  <td class="py-3 px-3 text-slate-400">128exp Keeps Floor</td>
+                </tr>
+                <tr class="hover:bg-white/[0.02] transition-colors">
+                  <td class="py-3 px-3 font-semibold text-white">Tool / JSON Probe</td>
+                  <td class="py-3 px-3 text-slate-400">Schema Check (N=4)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (4/4)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">100.0% (4/4)</td>
+                  <td class="py-3 px-3">Not Run</td>
+                  <td class="py-3 px-3 text-slate-300">Exact Tool Schema</td>
+                  <td class="py-3 px-3 text-slate-400">Agentic JSON Intact</td>
+                </tr>
+                <tr class="bg-white/[0.04] font-semibold">
+                  <td class="py-3 px-3 text-white">Trunk Split Disk</td>
+                  <td class="py-3 px-3 text-slate-400">Shard -00001 (+11.52 GB PLE)</td>
+                  <td class="py-3 px-3">Source -00001 (ncmoe=36)</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">7.76 GB (ncmoe=26)</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">5.96 GB (ncmoe=12)</td>
+                  <td class="py-3 px-3">Shared -00002</td>
+                  <td class="py-3 px-3 text-accent-emerald">4,067 / 4,685 MiB VRAM</td>
+                  <td class="py-3 px-3 text-slate-400">41/41 GPU Offload</td>
+                </tr>
+                <tr class="bg-white/[0.04] font-semibold">
+                  <td class="py-3 px-3 text-white">Throughput (pp512 / tg128)</td>
+                  <td class="py-3 px-3 text-slate-400">RTX 4050 (ctx=8192)</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald font-bold">409.30 / 21.81 TPS</td>
+                  <td class="py-3 px-3 text-brand-400 font-bold">816.85 / 29.26 TPS</td>
+                  <td class="py-3 px-3">-</td>
+                  <td class="py-3 px-3 text-accent-emerald">2.00x pp / 1.34x tg</td>
+                  <td class="py-3 px-3 text-slate-400">lazy-mode + PLE CPU</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
+            <span>* Evaluated via llama.cpp b13004+ with thinking disabled and --lazy-mode on. Both share the 11.52 GB -00002 Engram PLE table in host RAM.</span>
+            <span>Flagship k'=128 preserves broad reasoning and coding (75.00% MMLU, 73.00% GSM8K); k'=88-EN drops to 5.96 GB at 816.85 pp512 / 29.26 tg128.</span>
           </div>
         </div>
       </div>
@@ -712,41 +829,41 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
             <div class="p-5 rounded-xl bg-white/[0.02] border border-white/5">
               <div class="flex items-center gap-2 text-brand-400 font-mono text-xs font-bold uppercase tracking-wider mb-2">
-                <span>01. Power-Law Routing Sparsity</span>
+                <span>01. Empirical Activation Concentration</span>
               </div>
-              <h4 class="text-white font-semibold text-sm mb-2">Top 48 experts capture 94.7% of cumulative router probability mass</h4>
+              <h4 class="text-white font-semibold text-sm mb-2">Top 48 experts capture 79.88% of routed activation calls</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                In fine-grained MoE models trained across 100+ languages, routing follows a heavy-tailed Zipfian distribution. For technical, programming, and mathematical tokens, the bottom 80 experts are called less than 0.02% of the time. Excising them purges unused parameters without starving active computational pathways.
+                Across all 30 Gemma 4 layers evaluated on our calibration corpus (N=14,336 routed calls/layer across 1,792 tokens), retaining k'=48 experts keeps 6.39 of 8 routed selections unchanged per token while substituting only 1.61 long-tail selections via next-best active specialists.
               </p>
             </div>
 
             <div class="p-5 rounded-xl bg-white/[0.02] border border-white/5">
               <div class="flex items-center gap-2 text-brand-400 font-mono text-xs font-bold uppercase tracking-wider mb-2">
-                <span>02. Theorem 1 Softmax Invariance</span>
+                <span>02. Remark 1 Logit Invariance</span>
               </div>
-              <h4 class="text-white font-semibold text-sm mb-2">Logit masking mathematically guarantees zero router distortion</h4>
+              <h4 class="text-white font-semibold text-sm mb-2">Physical axis-0 tensor slicing preserves unnormalized survivor logits</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                Rather than re-indexing router matrices, excised expert gate columns are masked with -&infin; (-1e9 in FP16). Because exp(-&infin;) = 0, excised experts contribute exactly zero to the denominator partition function, keeping the relative routing weights over surviving specialists bit-exact invariant.
+                MAPLE physically slices axis 0 of W_gate and expert FFN weights in the GGUF binary rather than masking arrays at runtime. Every retained expert keeps bit-exact unnormalized logits, and avoiding forced renormalization on DeepSeek (norm_topk_prob=false) cuts local FFN L2 error by 3.69x (0.0592 vs 0.2184).
               </p>
             </div>
 
             <div class="p-5 rounded-xl bg-white/[0.02] border border-white/5">
               <div class="flex items-center gap-2 text-accent-emerald font-mono text-xs font-bold uppercase tracking-wider mb-2">
-                <span>03. The Conservation of Capacity</span>
+                <span>03. Explicit Capacity Conservation</span>
               </div>
-              <h4 class="text-white font-semibold text-sm mb-2">Multilingual perplexity jumped from 98.9 to 572.4 ("No Free Lunch" Proof)</h4>
+              <h4 class="text-white font-semibold text-sm mb-2">Coding preservation trades off arithmetic &amp; OOD prose fluency</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                MAPLE does not violate information theory: we performed an explicit domain-targeted Pareto distillation. The 80 excised experts were non-English linguistic syntax and generic trivia. By shedding that dead weight, we freed 5.17 GB of memory bandwidth to achieve 41.5-52.1 TPS on Gemma 4 and 101.0 TPS on DeepSeek-Coder-V2 on commodity GPUs.
+                Excising 80 of 128 Gemma 4 experts preserves 71.95% HumanEval and 65.37% MBPP at 4.75 GB, while intentionally sacrificing uncalibrated multi-step arithmetic (18.80% GSM8K) and unrepresented prose perplexity (50,457.28 on WikiText-2, 574.74 on technical prose).
               </p>
             </div>
 
             <div class="p-5 rounded-xl bg-white/[0.02] border border-white/5">
               <div class="flex items-center gap-2 text-accent-emerald font-mono text-xs font-bold uppercase tracking-wider mb-2">
-                <span>04. Hardware PCIe Memory Wall</span>
+                <span>04. Hardware Memory Hierarchy Wall</span>
               </div>
-              <h4 class="text-white font-semibold text-sm mb-2">Elimination of 107.5 ms PCIe transfer penalty per token</h4>
+              <h4 class="text-white font-semibold text-sm mb-2">Eliminating host DDR5 offload latency per decoded token</h4>
               <p class="text-xs text-slate-400 leading-relaxed">
-                On an RTX 4050 6GB GPU, an unpruned 9.92 GB model forces 4,566 MB into host RAM, throttling generation to 6.9 TPS over PCIe Gen4 x8. Fitting inside 4.75 GB enables 100% In-VRAM residence, unlocking the GPU's native 192 GB/s GDDR6 bus and delivering 41.5-52.1 TPS (Gemma) and 101.0 TPS (DeepSeek).
+                Measured CUDA D2D traffic reaches 148.21 GB/s vs 24.98 GB/s host DDR5 copy (5.93x slower). Shrinking Gemma 4 to 4.75 GB eliminates 14 offloaded layers, lifting decode speed 4.02x in-session (12.96 to 52.13 TPS) and 6.02x over historical -ngl 16 CLI (6.90 to 41.54 TPS), while DeepSeek reaches 101.08 TPS.
               </p>
             </div>
           </div>
@@ -755,9 +872,9 @@
 
       <!-- Hardware Telemetry & PCIe Bottleneck Breakdown -->
       <div class="text-center max-w-3xl mx-auto mb-10">
-        <h3 class="text-xs font-mono uppercase tracking-[0.2em] text-brand-400 font-semibold mb-3">Hardware Telemetry & Systems Scaling</h3>
-        <p class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">The PCIe Paging Death Spiral, Solved</p>
-        <p class="text-slate-400 text-sm mt-2">Consumer laptops cannot run uncompressed 26B models without overflowing into system RAM over bandwidth-constrained PCIe lanes.</p>
+        <h3 class="text-xs font-mono uppercase tracking-[0.2em] text-brand-400 font-semibold mb-3">Hardware Telemetry &amp; Systems Scaling</h3>
+        <p class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Eliminating Host RAM Offload Stalls</p>
+        <p class="text-slate-400 text-sm mt-2">Overflowing consumer 6GB VRAM forces host DDR5 bandwidth stalls and synchronization overhead across every generated token.</p>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -767,19 +884,19 @@
             <div>
               <div class="flex items-center justify-between mb-6">
                 <span class="text-xs font-mono uppercase text-slate-400 tracking-wider">Inference Throughput (RTX 4050 6GB)</span>
-                <span class="text-xs font-mono px-2 py-0.5 rounded bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20">6.02x - 7.97x Real-World Lift</span>
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/20">4.02x - 6.71x Verified Lift</span>
               </div>
 
               <!-- Bar 1: Base Model -->
               <div class="mb-6">
                 <div class="flex justify-between text-xs font-mono text-slate-400 mb-2">
-                  <span>Base Gemma 4 26B IQ2_XXS (9.92 GB)</span>
-                  <span class="text-rose-400 font-semibold">6.9 TPS (16/30 layers in VRAM)</span>
+                  <span>Gemma 4 26B Hybrid -ngl 16 (Hist. Base / Phase 2)</span>
+                  <span class="text-rose-400 font-semibold">6.90 TPS (CLI) / 12.96 TPS (Ph.2)</span>
                 </div>
                 <div class="w-full h-3 rounded-full bg-white/5 overflow-hidden">
-                  <div class="h-full bg-rose-500/60 rounded-full" style="width: 15.2%"></div>
+                  <div class="h-full bg-rose-500/60 rounded-full" style="width: 16.6%"></div>
                 </div>
-                <p class="text-[11px] text-slate-500 mt-1.5 font-mono">14 layers offloaded to system RAM. Constrained by 15.75 GB/s PCIe bus bandwidth.</p>
+                <p class="text-[11px] text-slate-500 mt-1.5 font-mono">14 layers offloaded to host DDR5 RAM (24.98 GB/s stream copy vs 148.21 GB/s CUDA D2D).</p>
               </div>
 
               <!-- Bar 2: MAPLE Compressed Model -->
@@ -789,12 +906,12 @@
                     <span class="w-2 h-2 rounded-full bg-accent-emerald"></span>
                     MAPLE 48-Expert Container (4.75 GB)
                   </span>
-                  <span class="text-accent-emerald font-bold">41.5 - 52.1 TPS (30/30 layers in VRAM)</span>
+                  <span class="text-accent-emerald font-bold">41.54 TPS (b10709) / 52.13 TPS (Ph.2)</span>
                 </div>
                 <div class="w-full h-3 rounded-full bg-white/5 overflow-hidden">
                   <div class="h-full bg-gradient-to-r from-brand-500 to-accent-emerald rounded-full" style="width: 100%"></div>
                 </div>
-                <p class="text-[11px] text-accent-emerald/90 mt-1.5 font-mono">100% In-VRAM execution. Dedicated 192 GB/s GDDR6 bus with zero host memory paging.</p>
+                <p class="text-[11px] text-accent-emerald/90 mt-1.5 font-mono">100% In-VRAM execution (1.74 GB active decode payload excl. embeddings; 1.59x vs dense 8B).</p>
               </div>
             </div>
 
@@ -820,52 +937,52 @@
         <div class="lg:col-span-5 outer-bezel">
           <div class="inner-core p-7 h-full flex flex-col justify-between">
             <div>
-              <div class="text-xs font-mono uppercase text-slate-400 tracking-wider mb-4">Precision & Accuracy Retention</div>
+              <div class="text-xs font-mono uppercase text-slate-400 tracking-wider mb-4">Deterministic Harness Retention</div>
               <div class="space-y-4">
                 <div class="flex items-center justify-between pb-3 border-b border-white/5">
                   <div>
                     <span class="text-sm font-semibold text-white block">HumanEval Pass@1 (0-Shot)</span>
-                    <span class="text-xs text-slate-500 font-mono">98.2% retention vs unpruned IQ2_XXS</span>
+                    <span class="text-xs text-slate-500 font-mono">95% CI [65.24%, 78.66%]; p=1.49e-9 vs k'=32</span>
                   </div>
-                  <span class="text-sm font-mono font-bold text-accent-emerald">60.5% (vs 61.6%)</span>
+                  <span class="text-sm font-mono font-bold text-accent-emerald">71.95% (118/164)</span>
                 </div>
 
                 <div class="flex items-center justify-between pb-3 border-b border-white/5">
                   <div>
-                    <span class="text-sm font-semibold text-white block">MBPP Code Synthesis (3-Shot)</span>
-                    <span class="text-xs text-slate-500 font-mono">97.3% retention vs unpruned IQ2_XXS</span>
+                    <span class="text-sm font-semibold text-white block">MBPP Test Split (N=257)</span>
+                    <span class="text-xs text-slate-500 font-mono">95% CI [59.53%, 70.82%]; p=0.00592 vs k'=32</span>
                   </div>
-                  <span class="text-sm font-mono font-bold text-accent-emerald">62.1% (vs 63.8%)</span>
+                  <span class="text-sm font-mono font-bold text-accent-emerald">65.37% (168/257)</span>
                 </div>
 
                 <div class="flex items-center justify-between pb-3 border-b border-white/5">
                   <div>
-                    <span class="text-sm font-semibold text-white block">GSM8K Math Reasoning</span>
-                    <span class="text-xs text-slate-500 font-mono">97.8% retention vs unpruned IQ2_XXS</span>
+                    <span class="text-sm font-semibold text-white block">GSM8K Test Split (N=250)</span>
+                    <span class="text-xs text-slate-500 font-mono">p=3.24e-8 vs k'=32 (3.60% at k'=32)</span>
                   </div>
-                  <span class="text-sm font-mono font-bold text-brand-400">70.9% (vs 72.5%)</span>
+                  <span class="text-sm font-mono font-bold text-amber-400">18.80% (47/250)</span>
                 </div>
 
                 <div class="flex items-center justify-between pb-3 border-b border-white/5">
                   <div>
-                    <span class="text-sm font-semibold text-white block">Effective Weight Precision</span>
-                    <span class="text-xs text-slate-500 font-mono">Sub-2-BPW target architecture</span>
+                    <span class="text-sm font-semibold text-white block">Retained Weight Density</span>
+                    <span class="text-xs text-slate-500 font-mono">4.73 GB tensor payload / 10.95B retained</span>
                   </div>
-                  <span class="text-sm font-mono font-bold text-white">1.48 BPW</span>
+                  <span class="text-sm font-mono font-bold text-white">3.46 BPW</span>
                 </div>
 
                 <div class="flex items-center justify-between">
                   <div>
-                    <span class="text-sm font-semibold text-white block">Total Parameter Footprint</span>
-                    <span class="text-xs text-slate-500 font-mono">Uncompressed 52GB -> MAPLE 4.75GB</span>
+                    <span class="text-sm font-semibold text-white block">Disk Compression</span>
+                    <span class="text-xs text-slate-500 font-mono">BF16 50.4 GB / Base 9.92 GB -> 4.75 GB</span>
                   </div>
-                  <span class="text-sm font-mono font-bold text-accent-emerald">10.9x Compression</span>
+                  <span class="text-sm font-mono font-bold text-accent-emerald">2.09x (10.6x vs BF16)</span>
                 </div>
               </div>
             </div>
 
             <div class="mt-6 pt-4 border-t border-white/5 text-xs text-slate-400">
-              <span class="text-slate-300 font-medium">Canonical Benchmark Parity:</span> MAPLE retains 97.5% average capability across HumanEval, MBPP, GSM8K, MATH, and MMLU compared to the unpruned 2-bit baseline, while excising dormant non-English experts to achieve 100% VRAM residency.
+              <span class="text-slate-300 font-medium">Deterministic Trade-off Summary:</span> At k'=48 on Gemma 4, MAPLE retains strong Python synthesis (71.95% HE, 65.37% MBPP) within 100% 6GB VRAM while trading off multi-step arithmetic and OOD prose perplexity.
             </div>
           </div>
         </div>
@@ -878,13 +995,13 @@
             <span class="text-xs font-mono text-slate-400 uppercase tracking-wider">Domain-Targeted Pareto Distillation</span>
           </div>
           <p class="text-slate-300 text-sm leading-relaxed mb-3">
-            We did not attempt lossy random pruning across the entire internet. Gemma 4 26B uses 128 fine-grained experts where massive clusters specialize in non-English languages, translation, and non-technical trivia. For edge code generation and technical deduction, those experts are dormant overhead.
+            We did not attempt uniform general-domain pruning. Gemma 4 26B allocates capacity across 128 fine-grained experts per layer spanning multilingual text and general trivia, which exceeds the 5,072 MiB usable desktop budget of 6GB laptop GPUs.
           </p>
           <p class="text-slate-300 text-sm leading-relaxed mb-3">
-            MAPLE profiles the empirical activation manifold specifically on technical, algorithmic, and deductive tokens. We prune the 80 dormant experts and preserve the 48 active ones, masking excised router logits to -inf so softmax remains numerically stable.
+            MAPLE profiles forward-pass activations on technical, programming, and reasoning corpora via llama-imatrix, retains the top 48 experts per layer by composite saliency, and physically slices router rows W_gate[S_l, :] and expert tensor slices directly in the GGUF container.
           </p>
           <p class="text-slate-300 text-sm leading-relaxed">
-            Within the target domain (Python algorithmic synthesis, data structures, and logic), the model retains 100% functional unit-test execution when given standard token generation headroom (-n 512). The intentional trade-off is higher out-of-domain multilingual perplexity, which enables the model to run 100% inside 6GB VRAM at 41.5-52.1 TPS instead of stalling over PCIe at 6.9 TPS (or 14.5 TPS under CPU MoE).
+            Inside our deterministic harness, k'=48 achieves 71.95% HumanEval and 65.37% MBPP running 100% in-VRAM at 41.54 TPS (build 10709) and 52.13 TPS (Phase 2), vs 6.90 TPS (historical CLI -ngl 16) and 12.96 TPS (in-session Phase 2 hybrid -ngl 16).
           </p>
         </div>
       </div>
@@ -1167,6 +1284,7 @@
       <a href="https://huggingface.co/AmSach/Gemma-4-26B-A4B-MAPLE-Sub5GB-GGUF" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">Gemma 4 Sub-5GB</a>
       <a href="https://huggingface.co/AmSach/DeepSeek-Coder-V2-Lite-Instruct-MAPLE-Sub5GB-GGUF" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">DeepSeek Sub-5GB</a>
       <a href="https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">Inkling 2 Mini Sub-5GB</a>
+      <a href="https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">Qwen4-35B-A3B MAPLE</a>
       <a href="https://github.com/AmSach/maple" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">GitHub Repository</a>
       <a href="https://github.com/AmSach" target="_blank" rel="noopener" class="hover:text-slate-300 transition-colors">GitHub Profile (@AmSach)</a>
       <a href="https://linkedin.com/in/theamansachan" target="_blank" rel="noopener" class="hover:text-[#0A66C2] transition-colors">LinkedIn (@theamansachan)</a>
@@ -1187,7 +1305,7 @@
 
     // Model Tab Switcher for Benchmarks
     function switchModelTab(model) {
-      const tabs = ['gemma', 'deepseek', 'inkling'];
+      const tabs = ['gemma', 'deepseek', 'inkling', 'qwen4'];
       tabs.forEach(t => {
         const btn = document.getElementById('tab-btn-' + t);
         const panel = document.getElementById('panel-' + t);

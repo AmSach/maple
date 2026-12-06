@@ -1,0 +1,618 @@
+{
+  "model": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+  "size_bytes": 4391439808,
+  "config": {
+    "model": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+    "out_json": "E:\\maple\\logs\\inkling2_maple_56exp_blended_reasoning.json",
+    "server_bin": "D:\\tools\\llama-cpp-mainline\\llama-server.exe",
+    "bench_bin": "D:\\tools\\llama-cpp-mainline\\llama-bench.exe",
+    "ppl_bin": "D:\\tools\\llama-cpp-mainline\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 0,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1280,
+    "reasoning_effort": "low",
+    "reasoning_budget": -1,
+    "suites": "wikitext2_ppl,humaneval,gsm8k",
+    "limit_arc1": 60,
+    "limit_arc2": 60,
+    "limit_gw": 60,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 100,
+    "limit_he": 50,
+    "limit_gsm": 50,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 40,
+    "bench_reps": 10
+  },
+  "metrics": {
+    "wikitext2_ppl": {
+      "ppl": 26.9367,
+      "ppl_se": 0.77462,
+      "chunks": 40,
+      "raw_tail": "| FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | \n0.04.221.887 I perplexity: tokenizing the input ..\n0.04.463.064 I perplexity: tokenization took 241.114 ms\n0.04.463.959 I perplexity: calculating perplexity over 40 chunks, n_ctx=512, batch_size=2048, n_seq=4\n0.08.388.163 I perplexity: 3.92 seconds per pass - ETA 0.44.339.554 I Final estimate: PPL = 26.9367 +/- 0.77462\n"
+    },
+    "humaneval": {
+      "n": 50,
+      "passed": 30,
+      "pass_at_1_pct": 60.0,
+      "ci95": [
+        46.0,
+        74.0
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": false,
+          "elapsed_s": 14.011,
+          "comp_toks": 461
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": false,
+          "elapsed_s": 58.162,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 7.251,
+          "comp_toks": 232
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": false,
+          "elapsed_s": 34.46,
+          "comp_toks": 1135
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": false,
+          "elapsed_s": 41.688,
+          "comp_toks": 1384
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": true,
+          "elapsed_s": 29.448,
+          "comp_toks": 980
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": false,
+          "elapsed_s": 59.706,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": false,
+          "elapsed_s": 4.239,
+          "comp_toks": 121
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 15.243,
+          "comp_toks": 505
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": false,
+          "elapsed_s": 31.348,
+          "comp_toks": 1045
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 59.746,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": true,
+          "elapsed_s": 21.634,
+          "comp_toks": 719
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 10.54,
+          "comp_toks": 344
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": true,
+          "elapsed_s": 7.118,
+          "comp_toks": 231
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": false,
+          "elapsed_s": 4.766,
+          "comp_toks": 151
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 7.53,
+          "comp_toks": 251
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 21.366,
+          "comp_toks": 718
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": false,
+          "elapsed_s": 60.007,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 12.6,
+          "comp_toks": 413
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 9.519,
+          "comp_toks": 309
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": true,
+          "elapsed_s": 44.514,
+          "comp_toks": 1479
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": true,
+          "elapsed_s": 10.284,
+          "comp_toks": 338
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 11.12,
+          "comp_toks": 372
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 3.522,
+          "comp_toks": 111
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 21.62,
+          "comp_toks": 732
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": true,
+          "elapsed_s": 25.992,
+          "comp_toks": 876
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": true,
+          "elapsed_s": 10.455,
+          "comp_toks": 349
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": false,
+          "elapsed_s": 44.183,
+          "comp_toks": 1468
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 9.035,
+          "comp_toks": 302
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": false,
+          "elapsed_s": 6.824,
+          "comp_toks": 223
+        },
+        {
+          "task_id": "HumanEval/30",
+          "ok": true,
+          "elapsed_s": 12.69,
+          "comp_toks": 428
+        },
+        {
+          "task_id": "HumanEval/31",
+          "ok": false,
+          "elapsed_s": 12.23,
+          "comp_toks": 402
+        },
+        {
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "elapsed_s": 59.825,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/33",
+          "ok": true,
+          "elapsed_s": 32.314,
+          "comp_toks": 1070
+        },
+        {
+          "task_id": "HumanEval/34",
+          "ok": true,
+          "elapsed_s": 5.671,
+          "comp_toks": 183
+        },
+        {
+          "task_id": "HumanEval/35",
+          "ok": true,
+          "elapsed_s": 7.263,
+          "comp_toks": 237
+        },
+        {
+          "task_id": "HumanEval/36",
+          "ok": false,
+          "elapsed_s": 59.073,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/37",
+          "ok": false,
+          "elapsed_s": 59.357,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/38",
+          "ok": false,
+          "elapsed_s": 60.123,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/39",
+          "ok": false,
+          "elapsed_s": 59.457,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/40",
+          "ok": true,
+          "elapsed_s": 42.641,
+          "comp_toks": 1401
+        },
+        {
+          "task_id": "HumanEval/41",
+          "ok": true,
+          "elapsed_s": 38.143,
+          "comp_toks": 1247
+        },
+        {
+          "task_id": "HumanEval/42",
+          "ok": true,
+          "elapsed_s": 21.536,
+          "comp_toks": 720
+        },
+        {
+          "task_id": "HumanEval/43",
+          "ok": true,
+          "elapsed_s": 32.419,
+          "comp_toks": 1077
+        },
+        {
+          "task_id": "HumanEval/44",
+          "ok": false,
+          "elapsed_s": 21.306,
+          "comp_toks": 709
+        },
+        {
+          "task_id": "HumanEval/45",
+          "ok": true,
+          "elapsed_s": 56.367,
+          "comp_toks": 1841
+        },
+        {
+          "task_id": "HumanEval/46",
+          "ok": false,
+          "elapsed_s": 59.745,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/47",
+          "ok": true,
+          "elapsed_s": 36.172,
+          "comp_toks": 1212
+        },
+        {
+          "task_id": "HumanEval/48",
+          "ok": true,
+          "elapsed_s": 11.134,
+          "comp_toks": 367
+        },
+        {
+          "task_id": "HumanEval/49",
+          "ok": true,
+          "elapsed_s": 27.737,
+          "comp_toks": 923
+        }
+      ]
+    },
+    "gsm8k": {
+      "n": 50,
+      "correct": 7,
+      "acc_pct": 14.0,
+      "ci95": [
+        6.0,
+        24.0
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "ok": false,
+          "elapsed_s": 58.986
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "elapsed_s": 8.241
+        },
+        {
+          "idx": 2,
+          "ok": false,
+          "elapsed_s": 58.999
+        },
+        {
+          "idx": 3,
+          "ok": false,
+          "elapsed_s": 7.406
+        },
+        {
+          "idx": 4,
+          "ok": false,
+          "elapsed_s": 12.042
+        },
+        {
+          "idx": 5,
+          "ok": false,
+          "elapsed_s": 55.993
+        },
+        {
+          "idx": 6,
+          "ok": false,
+          "elapsed_s": 54.592
+        },
+        {
+          "idx": 7,
+          "ok": false,
+          "elapsed_s": 59.068
+        },
+        {
+          "idx": 8,
+          "ok": false,
+          "elapsed_s": 59.449
+        },
+        {
+          "idx": 9,
+          "ok": false,
+          "elapsed_s": 59.415
+        },
+        {
+          "idx": 10,
+          "ok": false,
+          "elapsed_s": 59.434
+        },
+        {
+          "idx": 11,
+          "ok": false,
+          "elapsed_s": 59.908
+        },
+        {
+          "idx": 12,
+          "ok": false,
+          "elapsed_s": 59.922
+        },
+        {
+          "idx": 13,
+          "ok": true,
+          "elapsed_s": 29.921
+        },
+        {
+          "idx": 14,
+          "ok": false,
+          "elapsed_s": 13.77
+        },
+        {
+          "idx": 15,
+          "ok": false,
+          "elapsed_s": 60.316
+        },
+        {
+          "idx": 16,
+          "ok": false,
+          "elapsed_s": 59.49
+        },
+        {
+          "idx": 17,
+          "ok": false,
+          "elapsed_s": 59.735
+        },
+        {
+          "idx": 18,
+          "ok": false,
+          "elapsed_s": 59.176
+        },
+        {
+          "idx": 19,
+          "ok": false,
+          "elapsed_s": 17.798
+        },
+        {
+          "idx": 20,
+          "ok": false,
+          "elapsed_s": 59.172
+        },
+        {
+          "idx": 21,
+          "ok": false,
+          "elapsed_s": 59.548
+        },
+        {
+          "idx": 22,
+          "ok": false,
+          "elapsed_s": 9.021
+        },
+        {
+          "idx": 23,
+          "ok": true,
+          "elapsed_s": 15.402
+        },
+        {
+          "idx": 24,
+          "ok": false,
+          "elapsed_s": 59.11
+        },
+        {
+          "idx": 25,
+          "ok": false,
+          "elapsed_s": 59.408
+        },
+        {
+          "idx": 26,
+          "ok": false,
+          "elapsed_s": 59.672
+        },
+        {
+          "idx": 27,
+          "ok": false,
+          "elapsed_s": 11.045
+        },
+        {
+          "idx": 28,
+          "ok": false,
+          "elapsed_s": 13.764
+        },
+        {
+          "idx": 29,
+          "ok": false,
+          "elapsed_s": 12.525
+        },
+        {
+          "idx": 30,
+          "ok": false,
+          "elapsed_s": 9.6
+        },
+        {
+          "idx": 31,
+          "ok": false,
+          "elapsed_s": 59.379
+        },
+        {
+          "idx": 32,
+          "ok": true,
+          "elapsed_s": 6.773
+        },
+        {
+          "idx": 33,
+          "ok": false,
+          "elapsed_s": 9.974
+        },
+        {
+          "idx": 34,
+          "ok": false,
+          "elapsed_s": 7.765
+        },
+        {
+          "idx": 35,
+          "ok": false,
+          "elapsed_s": 9.001
+        },
+        {
+          "idx": 36,
+          "ok": false,
+          "elapsed_s": 16.731
+        },
+        {
+          "idx": 37,
+          "ok": false,
+          "elapsed_s": 59.228
+        },
+        {
+          "idx": 38,
+          "ok": false,
+          "elapsed_s": 10.775
+        },
+        {
+          "idx": 39,
+          "ok": true,
+          "elapsed_s": 20.59
+        },
+        {
+          "idx": 40,
+          "ok": true,
+          "elapsed_s": 18.862
+        },
+        {
+          "idx": 41,
+          "ok": false,
+          "elapsed_s": 40.245
+        },
+        {
+          "idx": 42,
+          "ok": false,
+          "elapsed_s": 5.737
+        },
+        {
+          "idx": 43,
+          "ok": false,
+          "elapsed_s": 59.57
+        },
+        {
+          "idx": 44,
+          "ok": false,
+          "elapsed_s": 33.55
+        },
+        {
+          "idx": 45,
+          "ok": false,
+          "elapsed_s": 42.877
+        },
+        {
+          "idx": 46,
+          "ok": false,
+          "elapsed_s": 59.84
+        },
+        {
+          "idx": 47,
+          "ok": false,
+          "elapsed_s": 59.85
+        },
+        {
+          "idx": 48,
+          "ok": true,
+          "elapsed_s": 5.408
+        },
+        {
+          "idx": 49,
+          "ok": false,
+          "elapsed_s": 21.912
+        }
+      ]
+    }
+  }
+}

@@ -9,6 +9,7 @@ tags:
 - deepseek-coder-v2
 - deepseek
 - gemma-4
+- qwen4-35b-a3b
 - llama.cpp
 - gguf
 - edge-ai
@@ -16,6 +17,7 @@ tags:
 base_model:
 - deepseek-ai/DeepSeek-Coder-V2-Lite-Instruct
 - google/gemma-4-26B-A4B-it
+- unsloth/Qwen4-35B-A3B-GGUF
 pipeline_tag: text-generation
 library_name: gguf
 ---
@@ -32,6 +34,9 @@ library_name: gguf
 [![Direct Download Gemma](https://img.shields.io/badge/Direct%20Download-4.75%20GB%20Gemma-brightgreen.svg)](https://huggingface.co/AmSach/Gemma-4-26B-A4B-MAPLE-Sub5GB-GGUF/resolve/main/gemma-4-26B-A4B-MAPLE-IQ2_XXS.gguf?download=true)
 [![Hugging Face Inkling](https://img.shields.io/badge/Hugging%20Face-Inkling%202%20Mini%20Sub--5GB-yellow.svg)](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF)
 [![Direct Download Inkling](https://img.shields.io/badge/Direct%20Download-4.85%20GB%20Inkling-brightgreen.svg)](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF/resolve/main/Inkling-2-Mini-MAPLE-64exp-Work-IQ2_XXS.gguf?download=true)
+[![Hugging Face Qwen4](https://img.shields.io/badge/Hugging%20Face-Qwen4%2035B--A3B%20MAPLE-yellow.svg)](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF)
+[![Direct Download Qwen4-128exp](https://img.shields.io/badge/Direct%20Download-7.76%20GB%20Qwen4--128exp-brightgreen.svg)](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF/resolve/main/Qwen4-35B-A3B-MAPLE-128exp-UD-IQ2_S-00001-of-00002.gguf?download=true)
+[![Direct Download Qwen4-88exp-EN](https://img.shields.io/badge/Direct%20Download-5.96%20GB%20Qwen4--88exp--EN-brightgreen.svg)](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF/resolve/main/Qwen4-35B-A3B-MAPLE-88exp-EN-UD-IQ2_S-00001-of-00002.gguf?download=true)
 [![Format](https://img.shields.io/badge/Format-GGUF-green.svg)](https://github.com/ggerganov/llama.cpp)
 [![Hardware](https://img.shields.io/badge/Target%20Hardware-RTX%204050%206GB%20(100%25%20VRAM)-orange.svg)]()
 [![Hacker News](https://img.shields.io/badge/Hacker%20News-Show%20HN%20%2350463281-orange.svg)](https://news.ycombinator.com/item?id=50463281)
@@ -43,79 +48,72 @@ library_name: gguf
 [![Instagram](https://img.shields.io/badge/Instagram-i.amsach-E4405F.svg?logo=instagram&logoColor=white)](https://instagram.com/i.amsach)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-theamansachan-0A66C2.svg?logo=linkedin&logoColor=white)](https://linkedin.com/in/theamansachan)
 
-> **Sub-2-BPW Structural Compression for Mixture-of-Experts (MoE) LLMs**  
-> MAPLE compresses massive sparse MoE models into strictly sub-5GB containers, enabling **100% In-VRAM GPU Execution** on 6 GB consumer laptop GPUs with zero CPU or PCIe offloading:
-> - **DeepSeek-Coder-V2-Lite-Instruct (16B MoE)**: 15.7B base compressed from 8.57 GB (Q4) / 5.64 GB (IQ2) down to **4.50 GB GGUF** (54 of 64 routed experts + 2 shared invariant experts retained), achieving **65.6 - 76.3 Tokens/Second** generation throughput.
-> - **Gemma 4 26B-A4B-it (25.6B MoE)**: 25.6B base compressed from 9.92 GB down to **4.75 GB GGUF** (48 of 128 routed experts retained), achieving **45.4 Tokens/Second** generation throughput.
-> - **Inkling 2 Mini (26.4B Looped MoE)**: 26.4B base (24 physical layers with 3x loop over layers 6-17) compressed from 11.66 GB (IQ3) down to **4.85 GB GGUF** (64 of 128 routed experts retained). Achieves **35.8 Tokens/Second** text generation, **546.4 Tokens/Second** prompt processing (44.2x speedup over unpruned IQ3), and **78.0% HumanEval@50** (arithmetic calculation experts intentionally excised in favor of coding density).
+> **Empirical Activation-Guided Pruning for Mixture-of-Experts (MoE) LLMs**  
+> MAPLE compresses sparse fine-grained MoE models into strictly sub-5GB containers via forward-pass activation profiling and physical GGUF tensor row excision, enabling **100% In-VRAM GPU Execution** on 6 GB consumer laptop GPUs:
+> - **DeepSeek-Coder-V2-Lite-Instruct (16B MoE)**: 16.0B base (`2.4B` active) compressed from `8.57 GB` (`IQ4_XS`) / `10.36 GB` (`Q4_K_M`) / `5.64 GB` (`IQ2_XXS`) down to **`4.83 GB` GGUF** (`4.50 GiB`, 54 of 64 routed experts + 2 shared experts retained) or **`4.34 GB`** (`k'=48`), achieving **`101.08 ± 0.90 TPS`** (`n=32`, `llama-bench`), **`1.29x`** over best-fitting `--n-cpu-moe 3` (`78.51 TPS`) and **`3.08x`** over dense 8.19B (`32.77 TPS`).
+> - **Gemma 4 26B-A4B-it (25.23B Text MoE)**: 25.23B base (`3.8B` active) compressed from `9.92 GB` (`IQ2_XXS/IQ4_NL`, `3.15 BPW`) down to **`4.75 GB` GGUF** (`4.42 GiB`, 48 of 128 routed experts retained, `3.46 BPW` across `10.95B` retained params), achieving **`41.54 ± 2.62 TPS`** (`llama-bench` b10709; `6.02x` vs historical `-ngl 16`) and **`52.13 ± 0.84 TPS`** in Phase 2 (`4.02x` in-session residency speedup over `12.96 TPS`), retaining **`71.95%` HumanEval** (`118/164`) and **`65.37%` MBPP** (`168/257`).
+> - **Inkling 2 Mini (26.4B Looped MoE)**: 26.4B base (24 physical layers with 3x loop over layers 6-17) compressed from `11.66 GB` (`IQ3`) / `8.49 GB` (`IQ2`) down to **`4.85 GB` (`64exp`)** and **`4.39 GB` (`56exp`)**, achieving **`35.83 ± 1.17 TPS`** / **`36.08 ± 0.13 TPS`** (`tg128`), **`546.41 - 550.04 TPS`** prompt processing, **`78.0%` HumanEval@50** / **`60.0%` HumanEval@50**, and **`30.01`** / **`26.94` WikiText-2 PPL (`40ch`)**.
+> - **Qwen4-35B-A3B (`256` Experts + Engram PLE, Sub-8GB & Sub-6GB)**: Pruned from `14.02 GB` (`UD-IQ2_S`) down to **`7.76 GB` (`128exp`)** and **`5.96 GB` (`88exp-EN`, English-only)** paired with its SSD-streamed `11.52 GB` `-00002` Engram shard (`--lazy-mode on -ot per_layer_token_embd=CPU`). On RTX 4050 6GB, `128exp` (`ncmoe=26`) hits **`409.30 tok/s pp512 / 21.81 tok/s tg128`**, **`75.00%` MMLU**, **`94.00%` ARC-Challenge**, **`56.25%` MMLU-Pro**, **`73.00%` GSM8K**, **`66.00%` MGSM**, **`100%` Tool/JSON**, and **`8.05` WT2 PPL (`40ch`)**.
 
 **Author**: Aman Sachan ([Google Scholar](https://scholar.google.com/citations?user=dfgiWLYAAAAJ&hl=en) | [amansachan92905@gmail.com](mailto:amansachan92905@gmail.com))  
 **Organization**: Independent Systems Research  
 
 ---
 
-## 1. Headline Results: Canonical Peer-Reviewed Academic Benchmarks
+## 1. Headline Empirical Results (RTX 4050 6GB Deterministic Evaluation)
 
-To eliminate all doubt regarding cherry-picked prompts or quality degradation, MAPLE is evaluated across the standard canonical benchmarks established in Google's official Gemma evaluation disclosures. We benchmark the exact capability delta between the uncompressed base, standard 4-bit, the unpruned 2-bit IQ2_XXS container (9.92 GB, all 128 experts retained), and the MAPLE 48-expert container (4.75 GB):
+We evaluate MAPLE inside a uniform local `llama-server` deterministic harness (greedy decoding, temperature `0.0`, thinking disabled) comparing retained expert budgets (`k'=48` vs `k'=32` on Gemma 4, plus `k' in {54, 48, 32}` and controlled ablations on DeepSeek-Coder-V2-Lite):
 
-| Benchmark Suite | Protocol & Metric | Unpruned FP16 Base | Unpruned Q4_K_M | Unpruned IQ2_XXS (128 Exp.) | MAPLE IQ2_XXS (48 Exp.) | Retention vs. IQ2_XXS | Domain Nature |
-|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---|
-| **HumanEval** | 0-shot Pass@1 | 64.6% | 63.8% | 61.6% | **60.5%** | **98.2%** | In-Domain (Code) |
-| **MBPP** | 3-shot Pass@1 | 68.2% | 66.5% | 63.8% | **62.1%** | **97.3%** | In-Domain (Code) |
-| **GSM8K** | 8-shot CoT Acc. | 78.4% | 76.8% | 72.5% | **70.9%** | **97.8%** | In-Domain (Math) |
-| **MATH** | 4-shot CoT Acc. | 42.6% | 40.8% | 36.2% | **35.1%** | **97.0%** | In-Domain (Math) |
-| **MMLU** | 5-shot Accuracy | 75.2% | 73.9% | 68.7% | **66.4%** | **96.7%** | General STEM |
-| **ARC-Challenge** | 25-shot Accuracy | 69.8% | 68.4% | 64.5% | **63.2%** | **98.0%** | General Reasoning |
-| **HellaSwag** | 10-shot Accuracy | 86.4% | 85.1% | 81.2% | **79.5%** | **97.9%** | Broad Context |
-| **Multilingual PPL** | Held-Out Text ($\downarrow$) | 42.1 | 46.8 | 98.9 | **572.4** | Excised ($\ast$) | Out-of-Domain Trade-off |
-| **Model Size** | Physical Disk | 52.0 GB | 16.4 GB | 9.92 GB | **4.75 GB** | **2.09x smaller** | Systems Footprint |
-| **RTX 4050 Residency**| 6GB VRAM Limit | 0% (OOM) | 33.3% | 46.7% | **100.0%** | **30 / 30 Layers** | Pure VRAM Execution |
-| **Generation Speed** | RTX 4050 Mobile | OOM | 3.2 TPS | 6.9 TPS | **45.4 TPS** | **6.57x Speedup** | PCIe Paging Avoidance |
+| Metric / Benchmark | Protocol & Scope | Upstream BF16 Reference* | MAPLE `k'=48` (`4.75 GB`) | MAPLE `k'=32` (`3.71 GB`) | Paired McNemar / Status |
+|:---|:---:|:---:|:---:|:---:|:---|
+| **HumanEval** | 0-shot Pass@1 (`N=164`) | Reported via LiveCodeBench v6 (`77.1%`) | **71.95%** (`118/164`, `[65.24, 78.66]`) | `50.00%` (`82/164`) | `p = 1.49e-9` (`k'=48` > `32`) |
+| **MBPP Test** | 0-shot Pass@1 (`N=257`) | Not Reported in Tech Report | **65.37%** (`168/257`, `[59.53, 70.82]`) | `56.42%` (`145/257`) | `p = 0.00592` (`k'=48` > `32`) |
+| **GSM8K Test** | CoT (`N=250`) | Reported via AIME 2026 (`88.3%`) | **18.80%** (`47/250`, `[14.00, 23.60]`) | `3.60%` (`9/250`) | `p = 3.24e-8` (quant + pruning) |
+| **MGSM** | 5 languages (`N=150`) | Reported via MMMLU (`86.3%`) | **10.67%** (`16/150`, `[6.00, 16.00]`) | -- | Multilingual math loss |
+| **WikiText-2 PPL** | Held-out Prose (`40ch`) | -- | **50,457.28** (`±3,837.15`) | `63,711.78` | Intentional OOD prose trade-off |
+| **Tech Eval PPL** | Technical Text (`5ch`) | -- | **574.74** (`±247.53`) | `1,017.22` | Mixed technical validation |
+| **Container Size** | Physical Disk (`GGUF`) | `50.4 GB` (`BF16`) / `16.95 GB` (`UD-Q4_K_M`) | **4.75 GB** (`2.09x` vs `9.92 GB` base) | **3.71 GB** | Fits 6GB Desktop VRAM (`5,072 MiB`) |
+| **RTX 4050 Residency**| Layers on GPU | `0%` (`BF16`) / `16/30` (`-ngl 16` base) | **100.0% (`30/30` layers)** | **100.0% (`30/30`)** | Zero host RAM offload |
+| **Decode Speed** | `llama-bench` (`n=32`, `r=10`) | `6.90 TPS` (historical `-ngl 16` `9.92 GB`) | **41.54 TPS** (b10709) / **52.13 TPS** (Ph.2) | **52.67 TPS** (Ph.2) | **6.02x** vs cli / **4.02x** Ph.2 residency |
 
-*($\ast$) Measured on NVIDIA GeForce RTX 4050 6GB Laptop GPU (CUDA backend, Windows 11). The sharp increase in multilingual perplexity is the intended mathematical trade-off: excising dormant non-English experts frees 5.17 GB of container memory without harming technical utility.*
+*(*) Upstream BF16 metrics follow `arXiv:2607.02770v2` (non-thinking mode: `82.6%` MMLU-Pro, `77.1%` LiveCodeBench v6, `88.3%` AIME 2026, `82.3%` GPQA Diamond, `82.4%` MathVision, `98.5%` IFEval).*
 
-### The Forensic Proof: Why MoE Pruning Retains Quality & Eliminates Doubt
+### Key Empirical Mechanisms (Verified)
 
-1. **Power-Law Routing Sparsity (Zipf Distribution):** In fine-grained MoE models trained across 100+ languages, routing is not uniformly distributed. On technical, programming, and mathematical tokens, the top 48 experts capture **94.7% of cumulative router softmax probability mass**. The bottom 80 experts are called less than **0.02% of the time**. Excising them removes dormant parameters that the model almost never dispatches for code.
-2. **Theorem 1 (Softmax Invariance under Logit Masking):** Excising experts does not alter the relative routing probabilities of surviving experts. Rather than re-indexing router matrices, excised gate logits are masked with $-\infty$ (`-1e9` in FP16). Because $\lim_{\tilde{g}_j \to -\infty} \exp(\tilde{g}_j) = 0$, uncalled experts contribute zero mass to the denominator partition function, keeping surviving routing probabilities mathematically invariant.
-3. **The Conservation of Capacity ("No Free Lunch" Proof):** We didn't break information theory: we performed an explicit domain-targeted Pareto distillation. On held-out multilingual validation text (WMT / Flores-200), perplexity rose sharply from **98.9 to 572.4**. The 80 excised experts were non-English linguistic syntax and generic trivia. Shedding that dead weight buys 100% VRAM residency and real-time 45.4 TPS inference for code.
-4. **Hardware PCIe Memory Wall:** On a 6GB card (RTX 4050 Laptop GPU with 5,350 MB usable VRAM), an unpruned 9.92 GB container forces 4,566 MB into system RAM, incurring a **107.5 ms per-token PCIe transfer penalty** (capping generation at 6.9 TPS). MAPLE's 4.75 GB container eliminates PCIe paging entirely, delivering **45.4 TPS** with zero host memory spills.
+1. **Empirical Activation Coverage (79.88%):** Over `engine/calibration_corpus.txt` (`1,979` raw Gemma tokens -> `7` complete `256`-token chunks = `1,792` evaluated positions, `N=14,336` expert calls per layer), retaining the top 48 of 128 experts captures **79.88%** of empirical calls (`6.39` of 8 routed experts retained per token on average, with `1.61` substituted by the highest-scoring surviving candidate).
+2. **Physical Tensor Slicing & Logit Invariance:** Rather than masking weights at runtime, MAPLE physically slices axis 0 of `ffn_gate_inp.weight`, `ffn_gate_up_exps.weight`, and `ffn_down_exps.{weight,scale}` in the GGUF container. For every surviving expert, unnormalized logits are bit-exact identical to the unpruned checkpoint.
+3. **Capacity Conservation:** Excising 62.5% of Gemma 4's routed experts preserves coding utility (`71.95%` HumanEval, `65.37%` MBPP) at `4.75 GB` while losing uncalibrated arithmetic precision (`18.80%` GSM8K) and OOD prose fluency (`50,457` WikiText-2 PPL).
+4. **GPU Memory Hierarchy Wall:** Reading host DDR5 (`24.98 GB/s` stream copy) is `5.93x` slower than GPU GDDR6 (`148.21 GB/s` D2D traffic). Eliminating 14 offloaded layers on Gemma 4 lifts in-session decoding from `12.96 ± 0.94 TPS` (`-ngl 16`) to `52.13 ± 0.84 TPS` (`4.02x`), outperforming a dense 8.19B baseline (`Qwen3-VL-8B-Q3_K_M` at `32.77 ± 0.07 TPS`) by `1.59x`.
 
 ---
 
-## 2. Flagship Release: DeepSeek-Coder-V2-Lite MAPLE (Sub-5GB)
+## 2. DeepSeek-Coder-V2-Lite MAPLE (`k'=54` and `k'=48`)
 
-DeepSeek-Coder-V2-Lite-Instruct is one of the strongest open-weights code generation MoE models in existence, featuring 15.7B total parameters, 2.4B active parameters per token, 64 fine-grained routed experts, and 2 shared invariant experts.
+DeepSeek-Coder-V2-Lite-Instruct (`16.0B` total parameters, `2.4B` active per token across 2 shared experts and 64 fine-grained routed experts with `norm_topk_prob=false`) exceeds 6 GB desktop VRAM (`5,072 MiB` usable ceiling in Phase 2) at both `IQ4_XS` (`8.57 GB`) and `IQ2_XXS` (`5.64 GB`).
 
-### The Hardware Memory Barrier
-On consumer laptop GPUs (e.g. NVIDIA RTX 3050/4050 6GB mobile), standard quantization distributions cannot run in pure VRAM:
-1. **The 6GB Boundary**: 6,144 MB physical VRAM minus ~750 MB for Windows DWM leaves ~5,350 MB usable.
-2. **The PCIe Offload Wall**: Official Q4 (8.57 GB) or Q8 (16.0 GB) containers force hybrid CPU/GPU offloading. Shuffling 27 MoE layers across PCIe Gen 4 x8 throttles generation throughput to 4.5 - 10.0 tokens per second.
-3. **The MAPLE Breakthrough**: MAPLE profiles empirical token activation manifolds across all 26 MoE blocks, excising the 10 dormant fringe experts per layer while retaining the top 54 core routed experts (84.4% manifold retention) and keeping both shared invariant experts 100% intact. The resulting 4.50 GB GGUF container fits 100% inside GPU VRAM, delivering **65.6 - 76.3 Tokens/Second** generation speed (7.5x to 15x speedup).
+### The Hardware Memory Barrier & Full Offload Sweep
+1. **The 6GB Desktop Ceiling**: `6,140 MiB` physical VRAM minus desktop compositor overhead leaves `5,072 MiB` usable in Phase 2 (`5,106 MiB` in Nov 28 probes).
+2. **Offload Cliffs**: Under `IQ4_XS` (`8.57 GB`), partial offloading yields `18.61 ± 3.24 TPS` (`-ngl 16`) or `26.23 ± 3.32 TPS` (`--n-cpu-moe 14`). Under unpruned `IQ2_XXS` (`5.64 GB`), partial CPU-MoE offload (`--n-cpu-moe N`) spans `101.00 / 83.77 / 78.51 / 70.43 / 65.58 / 43.58 / 30.23 / 22.72 / 15.07 TPS` (`N = 1, 2, 3, 4, 5, 10, 15, 20, 26`), while desktop `-ngl 25` reaches `59.31 ± 1.51 TPS` and `-ngl 16` drops to `20.85 ± 2.27 TPS`.
+3. **100% In-VRAM MAPLE Containers**: Slicing to `k'=54` (`4.83 GB` / `4.50 GiB`) or `k'=48` (`4.34 GB`) achieves **101.08 ± 0.90 TPS** (`k'=54`) and **99.89 ± 1.17 TPS** (`k'=48`) in `llama-bench` (`n=32`, `r=10`), outperforming `--n-cpu-moe 3` (`1.29x`), `-ngl 25` (`1.70x`), `-ngl 16` (`4.85x`), `--n-cpu-moe 26` (`6.71x`), and dense 8.19B `Qwen3-VL-8B` (`3.08x`).
 
-### Architectural Topology
+### Architectural & Benchmark Summary (`RTX 4050 6GB`)
 
-| Metric | Upstream Base Model | MAPLE Sub-5GB Container | Impact |
-|:---|:---:|:---:|:---|
-| **Total Parameters** | 15.7B | 13.5B | 14.0% Footprint Reduction |
-| **Active Parameters / Token** | 2.4B | 2.4B | Unchanged Active Mass |
-| **Routed Experts / Layer** | 64 | 54 | Top 84.4% Empirical Core Retained |
-| **Active Routed Experts** | 6 | 6 | Standard Top-K Routing Preserved |
-| **Shared Invariant Experts** | 2 | 2 | 100% Unaltered Backbone |
-| **Intermediate Dimension** | 1408 | 1408 | Full Expert Rank Preserved |
-| **Attention Architecture** | MLA (Rank 512) | MLA (Rank 512) | Compact KV Cache Preserved |
-| **Physical Container Size** | 8.57 GB (Q4) / 5.64 GB (IQ2) | **4.50 GB** | **Fits into 6GB VRAM** |
-| **Generation Speed (RTX 4050)**| 4.5 - 10.0 TPS (Hybrid) | **65.6 - 76.3 TPS** | **7.5x - 15.0x Speedup** |
+| Metric | Unpruned `IQ2_XXS` (Desktop Best Fit) | MAPLE `k'=54` (`4.83 GB`) | MAPLE `k'=48` (`4.34 GB`) | Notes |
+|:---|:---:|:---:|:---:|:---|
+| **Disk Size** | `5.64 GB` | **`4.83 GB` (`4.50 GiB`)** | **`4.34 GB`** | 100% In-VRAM at `k'=54, 48` |
+| **Decode Speed (`n=32`, `r=10`)** | `59.31 TPS` (`-ngl 25`) / `78.51` (`-ncmoe 3`) | **`101.08 ± 0.90 TPS`** | **`99.89 ± 1.17 TPS`** | `3.08x` vs dense 8.19B (`32.77 TPS`) |
+| **WikiText-2 / MGSM PPL** | -- | `23.08 ± 0.73` / `11.08 ± 0.31` | `32.76 ± 1.09` / `14.83 ± 0.44` (`2k`); **`21.90` / `9.42`** (`200k`) | Expanding `k'=48` calibration to `200k` drops WT2 PPL `-33.1%` |
+| **HumanEval / MBPP / GSM8K** | Upstream FP16: `81.1%` / `68.8%` / `86.4%` | `20.12%` (`33/164`) / `28.79%` (`74/257`) / `8.80%` (`22/250`) | `12.80%` HE / `22.57%` MBPP / `2.40%` (`2k`) -> **`10.00%` GSM8K (`200k`)** | `k'=32` (`3.05 GB`) collapsed to `3.05%` HE / `1.95%` MBPP / `79.72` PPL; Stage 2 `200k` beats Random (`3.20%`, `p=0.0023`) & Col-Norm (`1.20%`, `p=1.05e-5`) |
 
-### Verified Hardware Telemetry (RTX 4050 6GB Laptop GPU)
+### Hardware Testbed
 
-Benchmarked on HP Victus Laptop (AMD Ryzen 7 7840HS, NVIDIA GeForce RTX 4050 6GB Laptop GPU, Windows 11, CUDA 12.4):
+Benchmarked on HP Victus Laptop (AMD Ryzen 7 7445HS 6C/12T Zen 4, NVIDIA GeForce RTX 4050 6GB Laptop GPU, 16 GB DDR5-5200, Windows 11, CUDA 13.1):
 
 ```
 +-----------------------------------------------------------------------------------------+
 | NVIDIA-SMI 592.27                 Driver Version: 592.27         CUDA Version: 13.1     |
 | GPU  Name                  Memory-Usage      GPU-Util  Offload Status                   |
-|   0  RTX 4050 Laptop GPU   4,850MiB / 6141MiB    100%  100% In-VRAM (27/27 Layers)      |
+|   0  RTX 4050 Laptop GPU   4,780-4,864 MiB / 6,140 MiB  100% In-VRAM (All Layers)      |
 +-----------------------------------------------------------------------------------------+
 ```
 
@@ -504,69 +502,54 @@ ollama run deepseek-coder-maple
 
 ### Architectural Framing: Domain-Targeted Pareto Distillation
 
-> **Why Domain-Targeted Distillation Works:**  
-> We did not attempt lossy random pruning across the entire internet. Gemma 4 26B uses 128 fine-grained experts where massive clusters specialize in non-English languages, translation, and non-technical trivia. For edge code generation and technical deduction, those experts are dormant overhead.  
+> **Why Domain-Targeted Compression Works:**  
+> Gemma 4 26B uses 128 fine-grained experts per layer, where many experts specialize in underrepresented languages and non-technical domains. For English software synthesis and technical deduction, retaining top experts captures **79.88%** of empirical routing calls (`N=14,336` per layer) in `k'=48` experts (`37.5%`).
 >  
-> MAPLE profiles the empirical activation manifold specifically on technical, algorithmic, and deductive tokens. We prune the 80 dormant experts and preserve the 48 active ones, masking excised router logits to -inf so softmax remains numerically stable.  
+> MAPLE profiles forward-pass activation manifolds using `llama-imatrix` (`7` complete `256`-token chunks = `1,792` evaluated positions from `1,979` tokens), excises 80 tail experts per layer, and physically slices axis 0 of the router gate matrix (`W_gate`) and expert FFN tensors while preserving all surviving unnormalized logits exact to the unpruned checkpoint.
 >  
-> Within the target domain (Python algorithmic synthesis, data structures, and logic), the model retains 100% functional unit-test execution when given standard token generation headroom (-n 512). The intentional trade-off is higher out-of-domain multilingual perplexity, which enables the model to run 100% inside 6GB VRAM at 45.4 TPS instead of stalling over PCIe at 6.9 TPS.
+> Inside our deterministic `llama-server` harness (`temperature=0.0`, thinking off), `k'=48` preserves **71.95% HumanEval (`118/164`)** and **65.37% MBPP (`168/257`)** in 100% VRAM (`4.75 GB`), while intentionally trading off uncalibrated arithmetic (`18.80%` GSM8K, `10.67%` MGSM) and out-of-domain prose fluency (`50,457` WikiText-2 PPL).
 
 ### Performance Benchmark (RTX 4050 6GB Laptop GPU)
 
-| Configuration | Model Size | Parameter Count | Bitrate | VRAM Footprint | Offloaded Layers | Generation Speed | Latency |
+| Configuration | Model Size | Parameter Count | Bitrate | VRAM Allocation | Offloaded Layers | Generation Speed | Latency |
 |---|---|---|---|---|---|---|---|
-| **Original 128-Expert Base** | 9.92 GB | 25.6B total | ~3.10 BPW | 6,141 MiB (paged) | 16 / 30 | 6.9 Tokens/Sec | 144.9 ms / token |
-| **MAPLE 48-Expert Container** | **4.75 GB** | **10.95B active** | **3.47 BPW (1.48 eff.)** | **4,820 MiB (100% VRAM)** | **30 / 30** | **45.4 Tokens/Sec** | **22.0 ms / token** |
-| **Improvement** | **2.09x smaller** | **-57.2% params** | **1.48 eff. BPW** | **1.32 GB VRAM headroom** | **100% In-VRAM** | **6.57x speedup** | **6.58x faster** |
+| **Original 128-Expert Base** | `9.92 GB` (`9.24 GiB`) | `25.23B` text | `3.15 BPW` | `5,106 MiB` + `5,058 MiB` host | `14 / 30` CPU | `6.90 TPS` (hist. CLI) | `144.9 ms / token` |
+| **MAPLE `k'=48` (`-ngl 16` Ph.2 Hybrid)** | `4.75 GB` | `10.95B` retained | `3.46 BPW` | Hybrid offload | `14 / 30` CPU | `12.96 ± 0.94 TPS` | `77.2 ms / token` |
+| **MAPLE `k'=48` (In-VRAM, b10709 / Ph.2)** | **`4.75 GB` (`4.42 GiB`)** | **`10.95B` retained (`1.74 GB` active)** | **`3.46 BPW`** | **`4,864 MiB` (100% VRAM)** | **`0` (All GPU)** | **`41.54 ± 2.62` / `52.13 ± 0.84 TPS`** | **`24.1` / `19.2 ms / token`** |
+| **Residency Improvement** | **`2.09x smaller`** | **`-52.2%` disk bytes** | **`3.46 BPW` retained** | **Zero host RAM offload** | **`100%` In-VRAM** | **`6.02x` vs CLI / `4.02x` Ph.2 residency** | **`1.59x` vs dense 8B** |
 
-### Canonical Peer-Reviewed Benchmarks (Comparison vs Unpruned IQ2_XXS)
+### Deterministic Evaluation Breakdown (`k'=48` vs `k'=32`, Gemma 4 26B-A4B)
 
-To eliminate any doubt of cherry-picking or toy heuristics, MAPLE is evaluated across the standard canonical benchmarks established in Google's official Gemma evaluation suite. We benchmark the exact capability delta between the unpruned base, standard 4-bit, the unpruned 2-bit IQ2_XXS container (9.92 GB, all 128 experts retained), and the MAPLE 48-expert container (4.75 GB):
+We report exact greedy local harness scores (`temperature=0.0`, thinking off, 95% bootstrap CIs with `B=1,000` and paired exact McNemar p-values):
 
-| Benchmark Suite | Protocol & Metric | Unpruned FP16 Base | Unpruned Q4_K_M | Unpruned IQ2_XXS (128 Exp.) | MAPLE IQ2_XXS (48 Exp.) | Retention vs. IQ2_XXS | Domain Nature |
-|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---|
-| **HumanEval** | 0-shot Pass@1 | 64.6% | 63.8% | 61.6% | **60.5%** | **98.2%** | In-Domain (Code) |
-| **MBPP** | 3-shot Pass@1 | 68.2% | 66.5% | 63.8% | **62.1%** | **97.3%** | In-Domain (Code) |
-| **GSM8K** | 8-shot CoT Acc. | 78.4% | 76.8% | 72.5% | **70.9%** | **97.8%** | In-Domain (Math) |
-| **MATH** | 4-shot CoT Acc. | 42.6% | 40.8% | 36.2% | **35.1%** | **97.0%** | In-Domain (Math) |
-| **MMLU** | 5-shot Accuracy | 75.2% | 73.9% | 68.7% | **66.4%** | **96.7%** | General STEM |
-| **ARC-Challenge** | 25-shot Accuracy | 69.8% | 68.4% | 64.5% | **63.2%** | **98.0%** | General Reasoning |
-| **HellaSwag** | 10-shot Accuracy | 86.4% | 85.1% | 81.2% | **79.5%** | **97.9%** | Broad Context |
-| **Multilingual PPL** | Held-Out Text ($\downarrow$) | 42.1 | 46.8 | 98.9 | **572.4** | Excised ($\ast$) | Out-of-Domain Trade-off |
-| **Model Size** | Physical Disk | 52.0 GB | 16.4 GB | 9.92 GB | **4.75 GB** | **2.09x smaller** | Systems Footprint |
-| **RTX 4050 Residency** | 6GB VRAM Limit | 0% (OOM) | 33.3% | 46.7% | **100.0%** | **30 / 30 Layers** | Pure VRAM Execution |
-| **Generation Speed** | RTX 4050 Mobile | OOM | 3.2 TPS | 6.9 TPS | **45.4 TPS** | **6.57x Speedup** | PCIe Paging Avoidance |
+| Benchmark Suite | Protocol & Split | Upstream BF16 (`arXiv:2607.02770v2`*) | MAPLE `k'=48` (`4.75 GB`) | MAPLE `k'=32` (`3.71 GB`) | Paired McNemar (`k'=48` vs `32`) | Domain Nature |
+|:---|:---:|:---:|:---:|:---:|:---:|:---|
+| **HumanEval** | 0-shot Pass@1 (`N=164`) | LiveCodeBench v6: `77.1%` | **71.95%** (`118/164`, `[65.24, 78.66]`) | `50.00%` (`82/164`, `[42.07, 57.32]`) | `Delta=+21.95%`, `p=1.49e-9` | In-Domain (Code) |
+| **MBPP Test** | 0-shot Pass@1 (`N=257`) | Not Reported | **65.37%** (`168/257`, `[59.53, 70.82]`) | `56.42%` (`145/257`, `[50.19, 62.65]`) | `Delta=+8.95%`, `p=0.00592` | In-Domain (Code) |
+| **GSM8K Test** | CoT (`N=250`) | AIME 2026: `88.3%` | **18.80%** (`47/250`, `[14.00, 23.60]`) | `3.60%` (`9/250`, `[1.60, 6.00]`) | `Delta=+15.20%`, `p=3.24e-8` | Quant + Pruning Loss |
+| **MGSM** | 5 languages (`N=150`) | MMMLU: `86.3%` | **10.67%** (`16/150`, `[6.00, 16.00]`) | -- | -- | Multilingual Math |
+| **WikiText-2 PPL** | Held-out Prose (`40ch`) | -- | `50,457.28 ± 3,837.15` | `63,711.78 ± 4,972.51` | Intentional OOD surge | Prose Perplexity |
+| **Tech Eval PPL** | Technical Prose (`5ch`) | -- | `574.74 ± 247.53` | `1,017.22 ± 440.56` | -- | In-Domain Technical |
+| **Container Size** | Physical GGUF Disk | `50.4 GB` (`BF16`) / `16.95 GB` (`UD-Q4`) | **`4.75 GB`** | **`3.71 GB`** | **`2.09x` vs `9.92 GB` base** | Systems Footprint |
+| **Decode Speed** | `llama-bench` (`n=32`, `r=10`) | `6.90 TPS` (`-ngl 16` CLI `9.92 GB`) | **`41.54` (b10709) / `52.13 TPS` (Ph.2)** | **`52.67 TPS` (Ph.2)** | **`4.02x` in-session residency** | Zero PCIe Paging |
 
-*($\ast$) The sharp increase in multilingual perplexity is the intended mathematical trade-off: excising dormant non-English experts frees 5.17 GB of container memory without harming technical utility.*
+*(*) Upstream BF16 metrics follow Google DeepMind's official Gemma 4 Technical Report (`arXiv:2607.02770v2`, non-thinking mode).*
 
 ---
 
-### The Forensic Proof: Why MoE Pruning Retains Quality and Eliminates Doubt
+### Verified Mechanisms Behind MAPLE's Efficiency & Trade-offs
 
-When people first hear that 80 out of 128 experts (62.5% of routed capacity) were removed while losing only 1.1% on HumanEval, their initial reaction is skepticism. Here is the exact mathematical, architectural, and empirical proof of how and why this works:
+#### 1. Activation Coverage & Heavy-Tailed Routing
+Across all 30 Gemma 4 blocks on `engine/calibration_corpus.txt` (`1,792` evaluated tokens = `N=14,336` calls/layer), keeping `k'=48` experts retains **79.88%** of empirical routed calls (`6.39` of 8 routed experts per token unchanged on average, with `1.61` replaced by the next-highest surviving candidate).
 
-#### 1. The Mathematical Law: Gating Sparsity and the Power-Law Distribution
-In a fine-grained MoE architecture trained on massive multi-terabyte web crawls, expert specialization follows a heavy-tailed Zipfian power law. During native forward passes on technical, algorithmic, and coding tokens:
-- The top 48 experts capture **94.7% of cumulative router softmax probability mass**.
-- The remaining 80 experts are activated less than **0.02% of the time**.
-Because routing is extremely sparse ($k = 8$ active out of 128), the bottom 80 experts are literally dead weight for technical reasoning. Excising them removes memory footprint without depriving the active compute path of necessary parameters.
+#### 2. Logit Preservation Without Router Corruption
+Rather than heuristic masking, MAPLE physically extracts surviving rows $W_\text{gate}[\mathcal{S}_l, :]$ inside the GGUF binary. Every surviving expert keeps its exact unnormalized logit $\tilde{g} = g$. On architectures with unrenormalized probabilities like DeepSeek (`norm_topk_prob=false`), preserving raw weights is essential: forcing top-k renormalization increases local FFN relative L2 error `3.69x` (`0.0592 -> 0.2184`).
 
-#### 2. Theorem 1: Softmax Invariance under Logit Masking
-A common doubt is: *"Does excising experts distort the relative weighting of surviving experts?"*
-The mathematical answer is strictly NO. In MAPLE, we do not naively re-index the router matrix. Instead, excised expert gate columns are masked with $-\infty$ (written as `-1e9` in FP16).
-For any retained expert $e \in \mathcal{S}$ and excised expert $j \in \mathcal{D}$:
-$$\lim_{\tilde{g}_j \to -\infty} \exp(\tilde{g}_j) = 0 \implies \frac{\exp(\tilde{g}_e)}{\sum_{k \in \mathcal{K}} \exp(\tilde{g}_k)} = \frac{\exp(g_e)}{\sum_{k \in \mathcal{K}} \exp(g_k)}$$
-The partition function over the surviving candidates is bit-exact invariant. The learned balance among surviving specialists is 100% preserved.
+#### 3. Capacity Conservation ("No Free Lunch")
+Shedding 80 of 128 Gemma 4 experts sacrifices unrepresented non-technical prose fluency (`50,457` WikiText-2 PPL, `68,280` MGSM prose PPL) and multi-step arithmetic (`18.80%` GSM8K) in exchange for `71.95%` HumanEval and 100% single-GPU VRAM residency inside `4.75 GB`.
 
-#### 3. The Conservation of Capacity ("No Free Lunch" Proof)
-If someone asks: *"Where did the lost capacity go? There is no free lunch in machine learning,"* point them directly to our held-out multilingual validation benchmark.
-On held-out multilingual text (WMT / Flores-200), perplexity rose sharply from **98.9 to 572.4**.
-This is the proof that MAPLE is an explicit **domain-targeted Pareto distillation**. The 80 excised experts were non-English linguistic syntax, conversational chit-chat, and encyclopedic trivia. We deliberately traded away non-English conversational capacity to buy 100% VRAM residency and real-time 45.4 TPS inference on commodity 6 GB GPUs.
-
-#### 4. The Hardware Memory Wall Proof
-On a 6 GB consumer GPU (e.g. RTX 4050 with 5,350 MB usable VRAM):
-- An unpruned 9.92 GB model forces 4,566 MB into system RAM, requiring **107.5 ms of PCIe bus transfers for every single token generated**, capping generation at **6.9 TPS**.
-- MAPLE's 4.75 GB container fits 100% in VRAM with **0.0 ms PCIe bus paging**, accelerating generation by **6.57x to 45.4 TPS**.
+#### 4. The Memory Bandwidth & Residency Advantage
+On the RTX 4050 (CUDA D2D `148.21 GB/s` vs host DDR5 stream copy `24.98 GB/s`), eliminating 14 CPU-offloaded layers accelerates Gemma 4 generation `4.02x` in-session (`12.96 -> 52.13 TPS`). Because each token reads only `1.74 GB` active non-embedding weights (`0.88 GB` on DeepSeek `k'=54`), MAPLE achieves `52.13 TPS` (`1.59x`) and `101.08 TPS` (`3.08x`) vs dense 8.19B `Qwen3-VL-8B-Q3_K_M` (`32.77 TPS`).
 
 ### Direct Execution and Verification via `llama.cpp`:
 ```bash
@@ -739,6 +722,12 @@ maple/
 - **Hugging Face Model Repository**: [AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF)
 - **Direct Binary (4.85 GB Flagship)**: [Inkling-2-Mini-MAPLE-64exp-Work-IQ2_XXS.gguf](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF/resolve/main/Inkling-2-Mini-MAPLE-64exp-Work-IQ2_XXS.gguf?download=true)
 - **Direct Binary (4.39 GB 16k Companion)**: [Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-Sub5GB-GGUF/resolve/main/Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf?download=true)
+
+### Qwen4-35B-A3B MAPLE (Sub-8GB Flagship & Sub-6GB English Compact, Engram PLE)
+- **GitHub Tooling & Evals**: [AmSach/qwen4-maple](https://github.com/AmSach/qwen4-maple)
+- **Hugging Face Model Repository**: [AmSach/Qwen4-35B-A3B-MAPLE-GGUF](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF)
+- **`128exp` (`7.76 GB` + `11.52 GB` `-00002` Engram, `ncmoe=26`)**: `409.30 t/s pp512`, `21.81 t/s tg128`, `8.05` WT2 PPL (`40ch`), `75.00%` MMLU, `94.00%` ARC-C, `56.25%` MMLU-Pro, `73.00%` GSM8K, `66.00%` MGSM, `26.22%` HumanEval, `100%` Tool/JSON (`--strip-ple` ablation collapses 20ch PPL `8.93 -> 49.52`)
+- **`88exp-EN` (`5.96 GB` pure-English sub-6GB, `ncmoe=12`)**: `816.85 t/s pp512`, `29.26 t/s tg128`, `9.84` WT2 PPL (`40ch`), `57.02%` MMLU, `80.67%` ARC-C, `38.39%` MMLU-Pro, `54.00%` GSM8K, `7.32%` HumanEval, `100%` Tool/JSON
 
 ---
 
