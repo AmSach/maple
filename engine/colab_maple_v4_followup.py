@@ -217,8 +217,14 @@ def main() -> None:
         hk.remove()
 
     maps: Dict[str, Dict[int, List[int]]] = {
-        "reap_mean": {st.layer_idx: solve_layer_pruning(st, target_k, "reap_mean", False).keep_indices for st in stats_list},
-        "maple_v2_gram": {st.layer_idx: solve_layer_pruning(st, target_k, "maple_v2_gram", False).keep_indices for st in stats_list},
+        "reap_mean": {
+            st.layer_idx: solve_layer_pruning(st, target_experts=target_k, method="reap_mean", normalize_passes=False).keep_indices
+            for st in stats_list
+        },
+        "maple_v2_gram": {
+            st.layer_idx: solve_layer_pruning(st, target_experts=target_k, method="maple_v2_gram", normalize_passes=False).keep_indices
+            for st in stats_list
+        },
         "hope_unsigned_slsqp": {
             h.layer_idx: solve_hope_slsqp_qp(
                 build_hope_unsigned_f_matrix(hope_acc[h.layer_idx].cpu().numpy(), coselect_acc[h.layer_idx].cpu().numpy()),
