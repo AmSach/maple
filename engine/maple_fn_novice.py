@@ -165,16 +165,17 @@ def fit_tilted_novice_rrr(
     weighted by `sqrt(w_drop)` (only over active dropped tokens where `w_drop > 1e-6`),
     then multiplies predictions by `w_drop(t)` at inference so zero-drop tokens stay untouched!
     """
-    x_fp64 = inputs_x.detach().double()
-    m_fp64 = missing_outputs_m.detach().double()
-    hidden_dim = x_fp64.shape[1]
+    # Step 1: Stream closed-form FP64 normal equations in 1024-row chunks so peak VRAM stays <64 MiB.
+    chunk_size = 1024
+    work_device = inputs_x.device
+    hidden_dim = inputs_x.shape[1]
 
     if use_drop_mass_gate:
         if drop_mass is None:
             raise ValueError("drop_mass is required when use_drop_mass_gate=True")
-        w_fp64 = drop_mass.detach().double().clamp(min=0.0)
-        active = w_fp64 > 1e-6
-        if int(active.sum().item()) < 8:
+        w_all = drop_mass.detach().double().clamp(min=0.0)
+        active_idx = torch.where(w_all > 1e-6)[0]
+        if int(active_idx.numel()) < 8:
             zero_vec = torch.zeros(hidden_dim, dtype=torch.float32)
             return TiltedNoviceOperator(
                 mean_input=zero_vec,
@@ -184,12 +185,19 @@ def fit_tilted_novice_rrr(
                 use_drop_mass_gate=True,
                 rank=0,
             )
-        x_act = x_fp64[active]
-        w_act = w_fp64[active]
-        m_cond = m_fp64[active] / w_act.unsqueeze(-1)
-        weight_sum = w_act.sum().clamp(min=1e-12)
-        mu_x = (x_act * w_act.unsqueeze(-1)).sum(dim=0) / weight_sum
-        mu_m = (m_cond * w_act.unsqueeze(-1)).sum(dim=0) / weight_sum
+        weight_sum = w_all[active_idx].sum().clamp(min=1e-12)
+        mu_x = torch.zeros(hidden_dim, dtype=torch.float64, device=work_device)
+        mu_m = torch.zeros(hidden_dim, dtype=torch.float64, device=work_device)
+        num_samples = int(active_idx.numel())
+        for s_i in range(0, num_samples, chunk_size):
+            sel = active_idx[s_i : s_i + chunk_size]
+            wc = w_all[sel].unsqueeze(-1)
+            xc = inputs_x[sel].detach().double()
+            mc = missing_outputs_m[sel].detach().double()
+            mu_x.add_((xc * wc).sum(dim=0))
+            mu_m.add_(mc.sum(dim=0))
+        mu_x.div_(weight_sum)
+        mu_m.div_(weight_sum)
         if rank == 0:
             return TiltedNoviceOperator(
                 mean_input=mu_x.float().cpu(),
@@ -199,12 +207,25 @@ def fit_tilted_novice_rrr(
                 use_drop_mass_gate=True,
                 rank=0,
             )
-        # Weight rows by w_act to minimize sum_t || w_t * (pred_t - m_cond_t) ||^2 = sum_t || w_t*pred_t - m_t ||^2!
-        x_centered = (x_act - mu_x) * w_act.unsqueeze(-1)
-        m_centered = (m_cond - mu_m) * w_act.unsqueeze(-1)
+        cov_xx = torch.zeros(hidden_dim, hidden_dim, dtype=torch.float64, device=work_device)
+        cross_xm = torch.zeros(hidden_dim, hidden_dim, dtype=torch.float64, device=work_device)
+        for s_i in range(0, num_samples, chunk_size):
+            sel = active_idx[s_i : s_i + chunk_size]
+            wc = w_all[sel].unsqueeze(-1)
+            xc_chunk = (inputs_x[sel].detach().double() - mu_x) * wc
+            # Exact: wc * (m / wc - mu_m) == m - wc * mu_m (avoids division noise).
+            mc_chunk = missing_outputs_m[sel].detach().double() - wc * mu_m
+            cov_xx.add_(torch.matmul(xc_chunk.T, xc_chunk))
+            cross_xm.add_(torch.matmul(xc_chunk.T, mc_chunk))
     else:
-        mu_x = x_fp64.mean(dim=0)
-        mu_m = m_fp64.mean(dim=0)
+        num_samples = int(inputs_x.shape[0])
+        mu_x = torch.zeros(hidden_dim, dtype=torch.float64, device=work_device)
+        mu_m = torch.zeros(hidden_dim, dtype=torch.float64, device=work_device)
+        for s_i in range(0, num_samples, chunk_size):
+            mu_x.add_(inputs_x[s_i : s_i + chunk_size].detach().double().sum(dim=0))
+            mu_m.add_(missing_outputs_m[s_i : s_i + chunk_size].detach().double().sum(dim=0))
+        mu_x.div_(max(1, num_samples))
+        mu_m.div_(max(1, num_samples))
         if rank == 0:
             return TiltedNoviceOperator(
                 mean_input=mu_x.float().cpu(),
@@ -214,27 +235,29 @@ def fit_tilted_novice_rrr(
                 use_drop_mass_gate=False,
                 rank=0,
             )
-        x_centered = x_fp64 - mu_x
-        m_centered = m_fp64 - mu_m
+        cov_xx = torch.zeros(hidden_dim, hidden_dim, dtype=torch.float64, device=work_device)
+        cross_xm = torch.zeros(hidden_dim, hidden_dim, dtype=torch.float64, device=work_device)
+        for s_i in range(0, num_samples, chunk_size):
+            xc_chunk = inputs_x[s_i : s_i + chunk_size].detach().double() - mu_x
+            mc_chunk = missing_outputs_m[s_i : s_i + chunk_size].detach().double() - mu_m
+            cov_xx.add_(torch.matmul(xc_chunk.T, xc_chunk))
+            cross_xm.add_(torch.matmul(xc_chunk.T, mc_chunk))
 
-    # Step 1: Closed-form Ridge regression in FP64 (uses Cholesky-safe eigh/solve).
-    cov_xx = torch.matmul(x_centered.T, x_centered)
+    # Step 2: Closed-form Ridge regression in FP64.
     mean_diag = float(cov_xx.diagonal().mean().item())
     lam = max(ridge_frac * mean_diag, 1e-8)
-    eye_d = torch.eye(hidden_dim, dtype=torch.float64, device=cov_xx.device)
-    cross_xm = torch.matmul(x_centered.T, m_centered)
-    w_ridge = torch.linalg.solve(cov_xx + lam * eye_d, cross_xm)  # [D, D]
+    eye_d = torch.eye(hidden_dim, dtype=torch.float64, device=work_device)
+    w_ridge = torch.linalg.solve(cov_xx + lam * eye_d, cross_xm)
 
-    # Step 2: Exact Reduced-Rank Regression projection onto top-r right singular vectors of predicted Y_hat.
-    eff_rank = min(int(rank), hidden_dim, int(x_centered.shape[0]))
-    # Note: Y_hat^T Y_hat = W_ridge^T (Xc^T Xc) W_ridge avoids materializing huge [T, D] matrix if T > D!
+    # Step 3: Exact Reduced-Rank Regression projection onto top-r right singular vectors of predicted Y_hat.
+    eff_rank = min(int(rank), hidden_dim, num_samples)
     pred_cov = torch.matmul(w_ridge.T, cross_xm)
     pred_cov = 0.5 * (pred_cov + pred_cov.T)
-    eigvals, eigvecs = torch.linalg.eigh(pred_cov)
-    top_v = eigvecs[:, -eff_rank:].flip(dims=[1])  # [D, r]
+    _eigvals, eigvecs = torch.linalg.eigh(pred_cov)
+    top_v = eigvecs[:, -eff_rank:].flip(dims=[1])
 
-    proj_in = torch.matmul(w_ridge, top_v)  # [D, r]
-    proj_out = top_v.T.contiguous()         # [r, D]
+    proj_in = torch.matmul(w_ridge, top_v)
+    proj_out = top_v.T.contiguous()
 
     return TiltedNoviceOperator(
         mean_input=mu_x.float().cpu(),

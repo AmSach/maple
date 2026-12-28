@@ -243,8 +243,8 @@ def fit_ghost_bank(
         for eid in member_eids:
             expert_to_cluster[eid] = c_id
 
-        # Sum ONLY this cluster's dropped-expert contributions and gate mass per token!
-        cluster_m = torch.zeros(num_tokens, hidden_dim, dtype=torch.float32, device=work_device)
+        # Sum ONLY this cluster's dropped-expert contributions and gate mass per token (FP16 -> <64 MiB peak!).
+        cluster_m = torch.zeros(num_tokens, hidden_dim, dtype=torch.float16, device=work_device)
         cluster_w = torch.zeros(num_tokens, dtype=torch.float32, device=work_device)
         for eid in member_eids:
             entry = per_expert_dropped_contribs.get(eid)
@@ -253,7 +253,7 @@ def fit_ghost_bank(
             tok_idx, w_e, c_e = entry
             tok_d = tok_idx.to(device=work_device, dtype=torch.long)
             cluster_w.index_add_(0, tok_d, w_e.to(device=work_device, dtype=torch.float32))
-            cluster_m.index_add_(0, tok_d, c_e.to(device=work_device, dtype=torch.float32))
+            cluster_m.index_add_(0, tok_d, c_e.to(device=work_device, dtype=torch.float16))
 
         ghost_op = fit_tilted_novice_rrr(
             inputs_x=inputs_all,

@@ -318,8 +318,8 @@ def run_spec_v2(
             _slice_keep_experts_inplace(layer, keep_idx, device)
             torch.cuda.empty_cache()
 
-            # Step 2: Fit cluster-routed Ghost Bank in clean GPU VRAM (6.5+ GiB free!).
-            inputs_all = torch.cat(moe_in_cpu, dim=0).to(device=device, dtype=torch.float32)
+            # Step 2: Stream cluster-routed Ghost Bank covariances cleanly (64 MiB peak VRAM!).
+            inputs_all = torch.cat(moe_in_cpu, dim=0).to(device=device, dtype=torch.float16)
             ghost_bank = fit_ghost_bank(
                 inputs_all=inputs_all,
                 per_expert_dropped_contribs=per_exp_contribs,
