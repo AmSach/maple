@@ -1,0 +1,188 @@
+{
+  "runs": {
+    "64exp_unsloth_fixed": {
+      "tag": "64exp_unsloth_fixed",
+      "model_path": "E:\\maple\\models\\_cand_64exp_unsloth_fixed.gguf",
+      "size_bytes": 4846417344,
+      "ncmoe": 0,
+      "pp512": 877.24,
+      "tg128": 42.58,
+      "ppl_20ch": 13.0616,
+      "ppl_se": 0.49221,
+      "humaneval_30": 6.67,
+      "gsm8k_30": 63.33,
+      "tech_agent_20": 75.0,
+      "tech_agent_cats": {
+        "tool_use": {
+          "n": 6,
+          "passed": 2,
+          "acc_pct": 33.33
+        },
+        "planning": {
+          "n": 4,
+          "passed": 4,
+          "acc_pct": 100.0
+        },
+        "needle_find": {
+          "n": 5,
+          "passed": 4,
+          "acc_pct": 80.0
+        },
+        "research": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        }
+      },
+      "composite_score": 47.053
+    },
+    "64exp_blend50_maple": {
+      "tag": "64exp_blend50_maple",
+      "model_path": "E:\\maple\\models\\_cand_64exp_blend50_maple.gguf",
+      "size_bytes": 4846417344,
+      "ncmoe": 0,
+      "pp512": 874.79,
+      "tg128": 41.94,
+      "ppl_20ch": 11.9215,
+      "ppl_se": 0.44968,
+      "humaneval_30": 13.33,
+      "gsm8k_30": 76.67,
+      "tech_agent_20": 80.0,
+      "tech_agent_cats": {
+        "tool_use": {
+          "n": 6,
+          "passed": 3,
+          "acc_pct": 50.0
+        },
+        "planning": {
+          "n": 4,
+          "passed": 4,
+          "acc_pct": 100.0
+        },
+        "needle_find": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        },
+        "research": {
+          "n": 5,
+          "passed": 4,
+          "acc_pct": 80.0
+        }
+      },
+      "composite_score": 55.666
+    },
+    "64exp_blend50_reap_proxy": {
+      "tag": "64exp_blend50_reap_proxy",
+      "model_path": "E:\\maple\\models\\_cand_64exp_blend50_reap_proxy.gguf",
+      "size_bytes": 4846417344,
+      "ncmoe": 0,
+      "pp512": 885.9,
+      "tg128": 42.4,
+      "ppl_20ch": 11.8656,
+      "ppl_se": 0.44685,
+      "humaneval_30": 3.33,
+      "gsm8k_30": 90.0,
+      "tech_agent_20": 75.0,
+      "tech_agent_cats": {
+        "tool_use": {
+          "n": 6,
+          "passed": 2,
+          "acc_pct": 33.33
+        },
+        "planning": {
+          "n": 4,
+          "passed": 4,
+          "acc_pct": 100.0
+        },
+        "needle_find": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        },
+        "research": {
+          "n": 5,
+          "passed": 4,
+          "acc_pct": 80.0
+        }
+      },
+      "composite_score": 54.416
+    },
+    "74exp_blend50_maple": {
+      "tag": "74exp_blend50_maple",
+      "model_path": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-74exp-General-DenseCal-UD-IQ2_XXS.gguf",
+      "size_bytes": 5415140800,
+      "ncmoe": 6,
+      "pp512": 129.68,
+      "tg128": 23.41,
+      "ppl_20ch": 10.8966,
+      "ppl_se": 0.40767,
+      "humaneval_30": 16.67,
+      "gsm8k_30": 86.67,
+      "tech_agent_20": 85.0,
+      "tech_agent_cats": {
+        "tool_use": {
+          "n": 6,
+          "passed": 5,
+          "acc_pct": 83.33
+        },
+        "planning": {
+          "n": 4,
+          "passed": 4,
+          "acc_pct": 100.0
+        },
+        "needle_find": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        },
+        "research": {
+          "n": 5,
+          "passed": 3,
+          "acc_pct": 60.0
+        }
+      },
+      "composite_score": 61.585
+    },
+    "unpruned_128exp_baseline": {
+      "tag": "unpruned_128exp_baseline",
+      "model_path": "D:\\models\\inkling2_source\\Inkling-2-Mini-UD-IQ2_XXS.gguf",
+      "size_bytes": 8486237632,
+      "ncmoe": 14,
+      "pp512": 31.6,
+      "tg128": 5.47,
+      "ppl_20ch": 8.4465,
+      "ppl_se": 0.30675,
+      "humaneval_30": 96.67,
+      "gsm8k_30": 100.0,
+      "tech_agent_20": 90.0,
+      "tech_agent_cats": {
+        "tool_use": {
+          "n": 6,
+          "passed": 4,
+          "acc_pct": 66.67
+        },
+        "planning": {
+          "n": 4,
+          "passed": 4,
+          "acc_pct": 100.0
+        },
+        "needle_find": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        },
+        "research": {
+          "n": 5,
+          "passed": 5,
+          "acc_pct": 100.0
+        }
+      },
+      "composite_score": 95.334
+    }
+  },
+  "best_64exp": {
+    "path": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-64exp-General-DenseCal-IQ2_XXS.gguf",
+    "composite_score": 55.666
+  }
+}

@@ -304,10 +304,10 @@
             DeepSeek-Coder-V2 (4.50 GB)
           </button>
           <button id="tab-btn-inkling" onclick="switchModelTab('inkling')" class="model-tab-btn px-4 py-2.5 rounded-xl text-xs font-semibold font-mono text-slate-400 hover:text-white transition-all">
-            Inkling 2 Mini Looped (4.85 GB)
+            Inkling 2 Mini (MAPLE v2)
           </button>
           <button id="tab-btn-qwen4" onclick="switchModelTab('qwen4')" class="model-tab-btn px-4 py-2.5 rounded-xl text-xs font-semibold font-mono text-slate-400 hover:text-white transition-all">
-            Qwen4 35B-A3B (7.76 / 5.96 GB)
+            Qwen4 35B-A3B (160/128/88)
           </button>
         </div>
       </div>
@@ -667,7 +667,87 @@
 
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
             <span>* Measured natively via llama.cpp b12774+ on NVIDIA RTX 4050 Laptop GPU (49/49 layers offloaded, Q8_0 KV cache).</span>
-            <span>64exp-Work retains 78.0% HumanEval@50 (4.85 GB); 56exp-Blended retains 60.0% HumanEval@50 &amp; 26.94 PPL (4.39 GB, 16k ctx).</span>
+            <span>Recommended live download: Inkling 2 Mini 108exp (7.90 GB, 7.39 PPL, 89.02% HE, 98.0% GSM8K, 95.0% TechAgent@20).</span>
+          </div>
+
+          <div class="mt-4 p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-xs font-mono text-slate-300">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2 text-emerald-400 font-bold">
+                <i data-lucide="award" class="w-4 h-4"></i>
+                <span>MAPLE v2 Head-to-Head Proof (thinkingmachines/Inkling-2-Mini, 20 Held-Out Decontaminated Seqs / 10,220 Toks)</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[10px]">24/24 Layers Won</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed mb-3">
+              Legacy v1 Sub-5GB uploads used an under-calibrated 12.7 KB imatrix (min_calls=1, r=0.348). MAPLE v2 replaces scalar scoring with exact FP64 gated output Gram Schur-complement / OBD pruning across all loop passes plus joint Forward-KL LoRA recovery, cutting KLD by 44.5% to 54.3% vs REAP mean and 14.1% to 19.3% vs LA-REAP hybrid before any gradient step (unpruned 128E teacher: PPL 4.2431, KLD 0.0).
+            </p>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-[11px] font-mono border-collapse min-w-[660px]">
+                <thead>
+                  <tr class="border-b border-white/10 text-slate-400 uppercase">
+                    <th class="py-2 px-2">Method</th>
+                    <th class="py-2 px-2">k=64 KLD / PPL (Top-1)</th>
+                    <th class="py-2 px-2">k=80 KLD / PPL (Top-1)</th>
+                    <th class="py-2 px-2">k=96 KLD / PPL (Top-1)</th>
+                    <th class="py-2 px-2">vs REAP mean</th>
+                    <th class="py-2 px-2">vs LA-REAP hyb.</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-white/5 text-slate-300">
+                  <tr>
+                    <td class="py-2 px-2">reap_mean</td>
+                    <td class="py-2 px-2">0.3682 / 5.756 (80.71%)</td>
+                    <td class="py-2 px-2">0.1977 / 4.912 (86.75%)</td>
+                    <td class="py-2 px-2">0.1034 / 4.492 (90.49%)</td>
+                    <td class="py-2 px-2 text-slate-500">baseline</td>
+                    <td class="py-2 px-2 text-slate-500">-</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-2">la_reap_hybrid</td>
+                    <td class="py-2 px-2">0.2379 / 5.086 (85.65%)</td>
+                    <td class="py-2 px-2">0.1296 / 4.634 (90.09%)</td>
+                    <td class="py-2 px-2">0.0585 / 4.402 (93.60%)</td>
+                    <td class="py-2 px-2 text-slate-500">-</td>
+                    <td class="py-2 px-2 text-slate-500">baseline</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-2">freq (count)</td>
+                    <td class="py-2 px-2">0.2854 / 5.357 (84.30%)</td>
+                    <td class="py-2 px-2">0.1422 / 4.679 (88.88%)</td>
+                    <td class="py-2 px-2">0.0665 / 4.410 (93.18%)</td>
+                    <td class="py-2 px-2 text-slate-500">-</td>
+                    <td class="py-2 px-2 text-slate-500">-</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-2 text-emerald-300 font-semibold">maple_v2_gram (unhealed)</td>
+                    <td class="py-2 px-2">0.2052 / 4.944 (86.27%)</td>
+                    <td class="py-2 px-2">0.1102 / 4.540 (90.40%)</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">0.0473 / 4.332 (93.68%)</td>
+                    <td class="py-2 px-2 text-emerald-400">-44.3% to -54.3%</td>
+                    <td class="py-2 px-2 text-emerald-400">-13.7% to -19.3%</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2 px-2 text-emerald-300 font-semibold">maple_v2_ridge (unhealed)</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">0.2042 / 4.944 (86.46%)</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">0.1094 / 4.523 (90.76%)</td>
+                    <td class="py-2 px-2">0.0503 / 4.319 (93.73%)</td>
+                    <td class="py-2 px-2 text-emerald-400">-44.5% to -51.4%</td>
+                    <td class="py-2 px-2 text-emerald-400">-14.1% to -15.6%</td>
+                  </tr>
+                  <tr class="bg-emerald-500/10">
+                    <td class="py-2 px-2 text-white font-bold">MAPLE v2 + 80-step KL Heal</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">0.1767 / 4.502 (87.20%)</td>
+                    <td class="py-2 px-2 text-slate-400">next stage</td>
+                    <td class="py-2 px-2 text-slate-400">next stage</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">-52.0%</td>
+                    <td class="py-2 px-2 text-emerald-400 font-bold">-25.7%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-3">
+              Local RTX 4050 dense-cal remediation (zero distillation, effort=low): 64exp_blend50_maple (4.85 GB, ncmoe=0) cuts WT2 PPL to 11.92 (874.8 pp512 / 41.9 tg128, 76.67% GSM8K@30, 80.0% TechAgent@20); 64exp_blend50_reap_proxy reaches 90.00% GSM8K@30 (11.87 PPL); 74exp reaches 10.90 PPL / 85.0% TechAgent@20; unpruned 128E UD-IQ2_XXS (8.49 GB, ncmoe=14) runs at 31.6 / 5.47 TPS (8.45 PPL, 96.67% HE@30, 100% GSM8K@30, 90% TA@20). Published live 108exp (7.90 GB, AmSach/Inkling-2-Mini-MAPLE-8GB-GGUF): 7.39 WT2 PPL (40ch), 89.02% HE(164), 98.0% GSM8K(100), 95.0% TA@20. Prune-first MAPLE v2 GGUFs are in Colab rebuild prior to HF upload.
+            </p>
           </div>
         </div>
       </div>
@@ -811,6 +891,16 @@
           <div class="mt-4 pt-3 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between text-slate-500 text-[11px] font-mono gap-2">
             <span>* Evaluated via llama.cpp b13004+ with thinking disabled and --lazy-mode on. Both share the 11.52 GB -00002 Engram PLE table in host RAM.</span>
             <span>Flagship k'=128 preserves broad reasoning and coding (75.00% MMLU, 73.00% GSM8K); k'=88-EN drops to 5.96 GB at 816.85 pp512 / 29.26 tg128.</span>
+          </div>
+
+          <div class="mt-4 p-4 rounded-xl bg-brand-500/5 border border-brand-500/20 text-xs font-mono text-slate-300">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="text-brand-400 font-bold">NEW Audited Winner: Qwen4-35B-A3B MAPLE 160exp TechAgent (UD-IQ2_XXS, effort=low, budget=512)</span>
+              <span class="px-2 py-0.5 rounded bg-brand-500/10 border border-brand-500/30 text-brand-300 text-[10px]">7.87 GB + shared -00002 PLE</span>
+            </div>
+            <p class="text-slate-400 leading-relaxed">
+              Verified on RTX 4050 (ncmoe=28, 3,920 MiB VRAM, ctx=8192): <strong class="text-white">483.82 pp512 / 8.24 tg128</strong>, WT2 PPL <strong class="text-white">8.25 (20ch)</strong>, Tool/JSON <strong class="text-emerald-400">100.0% (4/4)</strong>, MMLU(57) <strong class="text-white">77.19%</strong>, ARC-C(30) <strong class="text-white">73.33%</strong>, MMLU-Pro(70) <strong class="text-emerald-400">68.57%</strong>, HumanEval@30 <strong class="text-emerald-400">96.67% (29/30)</strong>, GSM8K@30 <strong class="text-emerald-400">93.33% (28/30)</strong>, and TechAgent@20 <strong class="text-emerald-400">95.0% (19/20)</strong>. HF shard upload queued behind Hugging Face CLI login; legacy 128exp/88exp-EN remain live with audit notes.
+            </p>
           </div>
         </div>
       </div>

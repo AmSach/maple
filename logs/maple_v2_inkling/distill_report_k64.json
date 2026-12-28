@@ -1,0 +1,30 @@
+{
+  "target_k": 64,
+  "map_path": "/content/maple_v2_work/map_maple_v2_ridge_k64.json",
+  "steps": 80,
+  "lora_rank": 16,
+  "baseline_128e": {
+    "n_seqs": 20,
+    "n_toks": 10220,
+    "mean_nll": 1.4453,
+    "ppl": 4.2431,
+    "mean_kld": 0.0,
+    "top1_pct": 100.0
+  },
+  "pre_heal": {
+    "n_seqs": 20,
+    "n_toks": 10220,
+    "mean_nll": 1.59814,
+    "ppl": 4.9438,
+    "mean_kld": 0.20424,
+    "top1_pct": 86.458
+  },
+  "best_post_heal": {
+    "n_seqs": 20,
+    "n_toks": 10220,
+    "mean_nll": 1.50448,
+    "ppl": 4.5018,
+    "mean_kld": 0.17668,
+    "top1_pct": 87.202
+  }
+}

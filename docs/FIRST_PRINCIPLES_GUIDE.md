@@ -1,0 +1,161 @@
+# MAPLE v2 First-Principles Engineering Guide
+
+Beginner-proof walkthrough of **MAPLE v2** (Gram-matrix Schur-complement / Optimal Brain Damage expert pruning + joint Forward-KL LoRA recovery + prune-first mixed-precision GGUF quantization), how it fixes every flaw in legacy MAPLE v1, and why it beats `REAP`, `LA-REAP`, and frequency pruning across every layer and sparsity target on `thinkingmachines/Inkling-2-Mini`.
+
+---
+
+## 1. Purpose, Verified Findings & Field Dictionary
+
+### Why this rewrite exists
+Legacy published `MAPLE v1` checkpoints (`Inkling-2-Mini-MAPLE-56exp-Blended`, `64exp-Work`, `Qwen4-35B-A3B-MAPLE-88exp-EN`) suffered poor real-world quality for three verified root causes:
+1. **Under-calibrated profiling:** `calibration_corpus_inkling_work.txt` contained only `12,741` characters (~`3K` tokens), producing `imatrix_work.gguf` with `min_calls=1` and `r=0.348` correlation against Unsloth's 8,238-chunk matrix.
+2. **Post-quantization slicing:** Experts were deleted *after* low-bit quantization, wasting roughly half of the imatrix and quantization bit budget on deleted experts.
+3. **Scalar scoring blind spot:** Legacy `counts * sqrt(mean(in_sum2))` overlapped `60.54/64` (`94.5%`) with pure routing frequency and ignored both output weight norms (`||W_down||`) and pairwise expert output redundancy.
+
+### Verified MAPLE v2 zero-healing proof (Colab L4, `thinkingmachines/Inkling-2-Mini`)
+Evaluated apples-to-apples against the unpruned 128-expert teacher (`PPL = 4.2431`, `KLD = 0.0`, `Top-1 = 100.0%`) on 20 held-out 13-gram-decontaminated sequences (`10,220` tokens):
+- `k=64/128` (50% pruned): `maple_v2_ridge` KLD **`0.2042`** (Top-1 `86.46%`, PPL `4.944`) vs `la_reap_hybrid` `0.2379` (`-14.2%` KLD), `freq` `0.2854` (`-28.5%`), `reap_mean` `0.3682` (`-44.5%`). Wins **`24/24` layers** on Gram error vs both `reap_mean` and `la_reap_hybrid`.
+- `k=80/128` (37.5% pruned): `maple_v2_ridge` KLD **`0.1094`** (Top-1 `90.76%`, PPL `4.523`) vs `la_reap_hybrid` `0.1296` (`-15.6%`), `reap_mean` `0.1977` (`-44.7%`).
+- `k=96/128` (25% pruned): `maple_v2_gram` KLD **`0.0473`** / `maple_v2_ridge` PPL **`4.319`** (`Top-1 93.73%`) vs `la_reap_hybrid` `0.0585` / `4.402` and `reap_mean` `0.1034` / `4.492`.
+- Cross-pass specialization confirmed inside the 3x loop core (`L6-L17`): Pass 0 vs Pass 2 Top-32 Jaccard drops from `0.7778` (`L10`) down to `0.1852` (`L17`).
+
+*(Stage 3 Forward-KL healing and Stage 4 prune-first GGUF downstream metrics are updated once completed and verified; never extrapolate pending numbers.)*
+
+### Raw Field Dictionary (`inkling_stats.npz` / `LayerProfileStats`)
+Known **before** pruning decision (collected from unpruned teacher forward passes):
+- `gram`: `float64 [P, E, E]`. Inner products of gated expert outputs across calibration tokens for pass `p`: `G[p, e, j] = sum_t <v_{p,e}(t), v_{p,j}(t)>`, where `v_{p,e}(t) = g_{p,e}(t) * f_{p,e}(t)`.
+- `counts`: `float64 [P, E]`. How many calibration tokens routed to expert `e` on pass `p`.
+- `gate_sum`: `float64 [P, E]`. Sum of router weights `g_{p,e}(t)` assigned to expert `e`.
+- `reap_mass`: `float64 [P, E]`. Sum of `g_{p,e}(t) * ||f_{p,e}(t)||_2` (energy-weighted REAP).
+- `target_energy`: `float64 [P]`. Total squared norm of the full unpruned layer output `sum_t ||sum_e v_{p,e}(t)||_2^2 = 1^T G_p 1`.
+- `norm2_sum`: `float64 [P, E]` (optional). Per-expert sum of squared gated output norms `diag(G_p)`.
+
+Known **after** pruning decision (validation outputs only, never leaked into selection):
+- `mean_kld`: Full-vocabulary Forward KL `KL(P_teacher || Q_student)` on held-out sequences. Lower is closer to the unpruned teacher.
+- `top1_pct`: Fraction of held-out tokens where pruned model and unpruned teacher pick the same highest-probability next token.
+- `ppl`: Held-out perplexity `exp(mean_nll)`.
+
+---
+
+## 2. Everyday Analogies Before Math
+
+- **Why `Freq` and `MAPLE v1` fail:** Imagine firing half the members of a 128-person band by keeping whoever taps the hi-hat most often. You keep 12 identical percussionists and fire the only cello player because they only play on key passages.
+- **Why `REAP mean` fails:** Now you keep whoever plays *loudest* whenever they play. That still misses two traps: (1) a loud instrument that plays the exact same melody as 5 other loud instruments (duplication), and (2) a quieter instrument that plays a unique note nobody else can cover.
+- **Why `MAPLE v2` (Gram + OBD) wins:** Instead of grading each musician alone, you record a single **teamwork score sheet** (`G[e, j]`) showing how much every pair of musicians overlaps or cancels out on the final song. Then you remove one musician at a time, always picking the one whose removal changes the *combined sound of the whole orchestra* the least - and if two musicians overlap, removing one lets the other carry its part.
+- **Why `Prune-First -> Fresh Imatrix -> Quantize` matters:** Legacy pipelines compressed all 128 musicians into MP3 quality *first*, then deleted 64 of them. `MAPLE v2` removes the 64 redundant musicians while the recording is still studio master (`BF16`), runs a fresh microphone calibration on the 64 survivors, and gives every compressed bit to the musicians who actually play.
+
+---
+
+## 3. Plain-English Definitions (Libraries, Constructs & Math)
+
+- `numpy` (`FP64`): Python numerical array library. `float64` keeps 15-17 digits of precision so subtracting matrix inverses never drifts into rounding garbage.
+- `torch` (`PyTorch`): GPU tensor library running neural network forward/backward passes, autograd gradients, and AdamW optimization.
+- `safetensors`: Safe, memory-mappable binary format storing neural network weights without arbitrary pickle code execution.
+- `NVFP4` / `MXFP8`: Low-bit packed weight formats used natively inside `thinkingmachines/Inkling-2-Mini`:
+  - `NVFP4` (`L0-L19`): Two 4-bit `E2M1` floats packed inside each `uint8` byte, one `F8_E4M3` scale per 16 values, and one FP32 `amax / denominator` factor per expert.
+  - `MXFP8` (`L20-L23`): 8-bit `F8_E4M3` weights with one power-of-two `2^(u8 - 127)` scale per 32 values.
+- `Gram matrix` (`G`): Square symmetric table where cell `(e, j)` stores the dot product between expert `e`'s outputs and expert `j`'s outputs summed over all calibration tokens.
+- `Schur complement` / `Optimal Brain Damage (OBD)`: Exact linear-algebra shortcut calculating how much total squared output error increases if you delete row/column `e` and optimally re-weight the surviving experts.
+- `Ridge penalty`: Small diagonal term `lambda * I` centered around multiplier `1.0` so matrix inversion stays invertible and never shrinks orthogonal specialists.
+- `Forward KL`: Measures how badly a pruned student assigns low probability where the unpruned teacher assigns high probability (`sum p * (log p - log q)`).
+- `LoRA` (Low-Rank Adaptation): Adds a tiny pair of trainable matrices `B @ A` (`rank 16`) on top of frozen packed expert weights during healing, then merges `W + B @ A` cleanly into `BF16` at export with zero inference overhead.
+- `llama-imatrix` / `llama-quantize` / `llama-perplexity`: Official `llama.cpp` C++/CUDA tools that measure activation importance, compress BF16 GGUF into mixed-precision 2-bit/4-bit formats, and score WikiText-2 perplexity.
+- `13-gram decontamination`: Drops any calibration document sharing any 13 consecutive normalized words with HumanEval, GSM8K test, or WikiText-2 test so benchmarks remain honest.
+
+---
+
+## 4. End-to-End Wiring Diagram
+
+```text
+thinkingmachines/Inkling-2-Mini (NVFP4/MXFP8, 20.16 GB)
+   |
+   v  (1) colab_inkling_maple_v2.py --stage profile
+   |      Packed GPU loader (~19.0 GB on L4 24 GB) + 13-gram-clean corpus
+   |      Online [P, E, E] FP64 Gram + REAP/LA-REAP/Freq stats
+   v
+inkling_stats.npz (4.29 MB)
+   |
+   v  (2) maple_v2_solver.py  (also called in --stage ablate)
+   |      Compares freq, reap_mean, reap_mass, la_reap_*, maple_v2_gram, maple_v2_ridge
+   v
+map_maple_v2_ridge_k64.json + ablation_results.json
+   |
+   v  (3) colab_inkling_distill_export.py
+   |      --stage cache_teacher  -> teacher_top64_n128.pt
+   |      --stage distill_export -> compact 128E -> 64E (~11.2 GB VRAM),
+   |                                 joint FP32 LoRA + alpha + router + loop gates,
+   |                                 merge W_bf16 (native interleaved w13_weight)
+   v
+export_64e_bf16/ (clean HF safetensors + config.json)
+   |
+   v  (4) colab_inkling_export_gguf.py
+   |      convert_hf_to_gguf.py -> BF16 GGUF
+   |      llama-imatrix (fresh on pruned survivors only)
+   |      llama-quantize (loop-aware UD-IQ2_XXS / UD-Q2_K_XL / LA-IQ4_XS)
+   |      llama-perplexity (WikiText-2 raw test)
+   v
+Published verified GGUFs (Hugging Face + local RTX 4050 bin_custom_sm89 checks)
+```
+
+---
+
+## 5. File-by-File Code & Formula Walkthrough
+
+### `E:\maple\engine\maple_v2_solver.py`
+Pure NumPy FP64 solver shared by both Inkling-2-Mini (`P=1` or `P=3`) and Qwen4-35B-A3B (`P=1`):
+- `build_normalized_gram`:
+  - `# Step 1`: Normalizes each loop pass `G_p` by its own output energy `1^T G_p 1` when `normalize_passes=True` so late high-magnitude passes cannot drown out Pass 0.
+  - `# Step 2`: Combines passes linearly using `pass_weights` (default uniform `1/P`).
+  - `# Step 3`: Symmetrizes floating noise `0.5 * (G + G^T)` and adds tiny jitter `1e-12 * total_energy * I`.
+- `_solve_gram_uncompensated` (`maple_v2_gram`):
+  - `# Exact formula`: `delta_err(j) = G[j, j] + 2 * (G[j, :] @ 1_D)`. Deletes the expert adding the smallest squared error to dropped set `D`, then runs 2-opt swaps checking exact pair delta `(G[k,k] + 2*g_drop[k]) + (G[d,d] - 2*g_drop[d]) - 2*G[k,d]`.
+- `_solve_gram_ridge_obd` (`maple_v2_ridge`):
+  - `# Exact formula`: Define `H = G + lambda_eff * I` (`lambda_eff = ridge_lambda * mean(diag(G))`) and `b = G @ 1 + lambda_eff * 1`. With `inv_h = H_{S,S}^{-1}` and `alpha = inv_h @ b_S`, deleting expert `e` raises the objective by exactly `delta_J(e) = alpha_e^2 / inv_h[e, e]`.
+  - Updates `inv_h` via exact rank-1 Schur-complement downdate, re-solving cleanly every 16 drops to kill FP64 drift, then applies 2-opt swap refinement over top residual-gradient candidates.
+- `compute_ridge_alphas`:
+  - `# Exact formula`: `alpha_S = clip(1 + (G_{S,S} + lambda_eff * I)^{-1} G_{S,D} 1, alpha_min, alpha_max)`.
+  - Why centered at `1`: orthogonal specialists receive `0` adjustment instead of shrinking toward `0`.
+  - Key finding: unhealed static `alpha` lowers single-layer Gram error (`0.1442 -> 0.1421` at `k=64`) yet slightly hurts end-to-end KLD (`0.2042 -> 0.2081`) because top-8 router renormalization already boosts surviving scale. Stage 3 therefore starts `learnable_alpha = 1.0` and trains it jointly under Forward KL.
+
+### `E:\maple\engine\colab_inkling_maple_v2.py`
+Packed GPU engine keeping full 128E `Inkling-2-Mini` inside `~19.0 GB` VRAM on a 24 GB Colab L4:
+- `dequantize_single_expert`: matches `transformers.Inkling2LoopDequantizeExperts` bit-for-bit, decoding one expert at a time and deinterleaving `w13` rows `[gate_0, up_0, ...]` -> `[gate..., up...]`.
+- `load_packed_inkling2_text_model`: builds meta-device skeleton, maps all `645` non-expert keys (asserting `unused_src=0`, `unresolved_tgt=0`, exact `attn_queries.{i}` -> `layers.{i+1}` shift, and FP32 promotion for message gates, routers, norms, queries, and convs excluding BF16 `weight_proj`), replaces experts with `PackedInkling2Experts` *before* allocating GPU memory.
+- `PackedInkling2Experts.compact_to_kept`: slices packed NVFP4/MXFP8 buffers in-place to `K` surviving experts (`19.0 GB -> 11.2 GB`), uses out-of-place `index_add` when `self.training` is True (autograd-safe under gradient checkpointing), and keeps LoRA matrices in FP32 so AdamW updates never underflow in BF16.
+- `MoEStatsCollector`: accumulates exact `[P, E, E]` FP64 Gram matrices online via per-token `[B, K, K]` `bmm` + `scatter_add_`.
+
+### `E:\maple\engine\colab_inkling_distill_export.py`
+Stage 3 healing + exact HF export:
+- `_make_top_k_teacher_loss`: computes exact top-64 Forward KL *plus* residual tail-mass KL (`p_tail` vs `q_tail`) *plus* `0.08 * CE` anchor.
+- `_export_merged_bf16_checkpoint`: merges FP32 LoRA deltas and `learnable_alpha` into FP32 weights, re-interleaves `w13_weight` back into upstream `[gate_0, up_0, ...]` order, writes exact `model.llm.*` keys matching `llama.cpp/conversion/inkling2.py`, and writes a flat `config.json` without `modelopt` tags.
+
+### `E:\maple\engine\colab_inkling_export_gguf.py`
+Stage 4 prune-first conversion & quantization:
+- Uses anchored regexes (`^output\.weight$`, `^token_embd\.weight$`, `\.attn_(q|k|v|output|gate)\.weight$`, `\.ffn_gate_inp\.weight$`) so `attn_q_clip`, `ffn_down_exps.scale`, and loop controllers stay untouched in `F32`.
+- Gives extra bits to Loop-Core layers `6..17` because errors there compound 3x per token.
+
+### `E:\maple\engine\colab_qwen4_maple_v2.py`
+Layer-wise streaming profiler for `Qwen4-35B-A3B` (`113.65 GB` BF16 -> `~1.65 GB` GPU working set per layer), verified on CPU via `E:\maple\tests\test_qwen4_maple_v2.py`.
+
+---
+
+## 6. Run Commands, Edit Cookbook & `Say out loud:` Q&A Scripts
+
+### Local unit tests (fast CPU check, ~5s)
+```powershell
+E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E:\maple\tests\test_maple_profilers.py E:\maple\tests\test_qwen4_maple_v2.py
+```
+
+### Edit cookbook
+- Change pruning sparsity: pass `--k-values 64,80,96` in `colab_inkling_maple_v2.py`.
+- Change Ridge damping: pass `--ridge-lambda 1e-3` (verified stable from `1e-4` to `1e-2`).
+- Adjust LoRA capacity / steps: pass `--lora-rank 16 --steps 80 --grad-accum 4` in `colab_inkling_distill_export.py`.
+- Inspect `llama-quantize` bit allocations: edit `tensor_type_args_for_recipe()` in `colab_inkling_export_gguf.py`.
+
+### Q&A Defense (`Say out loud:` scripts)
+- **Q: Why does MAPLE v2 beat REAP even before any distillation?**
+  - *Say out loud:* "REAP grades every expert alone by its average activation norm, so it wastes precious slots on loud experts that say the exact same thing. MAPLE v2 builds an exact FP64 Gram matrix of gated expert outputs across all loop passes and deletes experts using Schur-complement Optimal Brain Damage, keeping complementary specialists and cutting held-out KL divergence by 44.5% vs mean REAP and 14.2% vs LA-REAP hybrid on Inkling-2-Mini at 50% sparsity - winning all 24 of 24 layers before a single gradient step."
+- **Q: Why did the earlier published models score badly on user reviews?**
+  - *Say out loud:* "Two bugs compounded: our legacy profiler ran on a 12.7 KB calibration file with minimum 1 call per expert, and we sliced weights after quantization instead of pruning in BF16 first. Fixing just the calibration density dropped 64-expert WikiText-2 PPL from 37.39 to 11.92 and raised GSM8K from 13-22% to 76.7-90.0%. MAPLE v2 goes much further by optimizing exact joint output error, healing with Forward-KL LoRA, and re-running imatrix after pruning."
+- **Q: Why not use static Ridge scaling without training?**
+  - *Say out loud:* "We tested it honestly instead of assuming. Static Ridge scales lower single-layer Gram error from 0.1442 to 0.1421, but end-to-end top-8 router renormalization already boosts surviving scale, nudging unhealed KL from 0.2042 to 0.2081. So we keep Ridge OBD for subset selection and initialize per-expert multipliers at 1.0 to optimize jointly under end-to-end Forward KL."

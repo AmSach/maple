@@ -21,10 +21,18 @@ Evaluates models via mainline llama.cpp (b12774+ with inkling2_loop support) acr
 import argparse
 import ast
 import csv
+import ctypes
 import json
 import math
 import multiprocessing
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "4")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+try:
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)
+except Exception:
+    pass
 import random
 import re
 import signal
@@ -39,15 +47,21 @@ from typing import Any
 
 import pyarrow.parquet as pq
 
+sys.path.insert(0, r"E:\maple\engine")
+from laptop_kernel_tuning import apply_zen4_process_tuning, tuned_server_flags
+from live_stream import emit_banner, emit_ranking_snapshot, log_grade_and_rank, stream_chat_completion
+
+_LIVE_HINT = os.path.basename(next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--out-json" and i + 1 < len(sys.argv)), "Inkling-2-Mini")).replace(".json", "")
+
 
 INKLING_DATA_DIR = r"C:\Users\amans\.gemini\antigravity\brain\6a0067ca-8615-42cc-948d-72d2d8f5f3dc\scratch\eval_data_inkling"
 LONGBENCH_SHORT = r"E:\maple\eval_data_inkling\LongBench-v2\short_64k.json"
 CRITPT_PARQUET = r"E:\maple\eval_data_inkling\CritPt\data\train-00000-of-00001.parquet"
 OLD_DATA_DIR = r"C:\Users\amans\.gemini\antigravity\brain\6a0067ca-8615-42cc-948d-72d2d8f5f3dc\scratch\eval_data"
 
-DEFAULT_SERVER_BIN = r"D:\tools\llama-cpp-mainline\llama-server.exe"
-DEFAULT_BENCH_BIN = r"D:\tools\llama-cpp-mainline\llama-bench.exe"
-DEFAULT_PPL_BIN = r"D:\tools\llama-cpp-mainline\llama-perplexity.exe"
+DEFAULT_SERVER_BIN = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89\llama-server.exe"
+DEFAULT_BENCH_BIN = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89\llama-bench.exe"
+DEFAULT_PPL_BIN = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89\llama-perplexity.exe"
 
 
 def mcnemar_exact(b_list: list[bool], m_list: list[bool]) -> dict[str, Any]:
@@ -101,12 +115,8 @@ def start_llama_server(
         "-fa", "on",
         "-ctk", ctk,
         "-ctv", ctv,
-        "-ub", "256",
-        "-np", "1",
         "--jinja",
-    ]
-    if ncmoe > 0:
-        cmd += ["-ncmoe", str(ncmoe)]
+    ] + tuned_server_flags(ncmoe=ncmoe, ub=256, kv_type=None)
     if reasoning_effort:
         cmd += ["--chat-template-kwargs", json.dumps({"reasoning_effort": str(reasoning_effort)})]
     if reasoning_budget is not None and reasoning_budget >= 0:
@@ -114,6 +124,7 @@ def start_llama_server(
 
     lf = open(log_path, "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env)
+    apply_zen4_process_tuning(proc, is_hybrid_ncmoe=(ncmoe > 0))
 
     deadline = time.time() + 180.0
     health_url = f"http://127.0.0.1:{port}/health"
@@ -146,8 +157,9 @@ def chat_complete(
     seed: int = 42,
     timeout: float = 120.0,
     extra_kwargs: dict[str, Any] | None = None,
+    suite: str = "InklingEval",
+    item_id: str = "",
 ) -> dict[str, Any]:
-    url = f"http://127.0.0.1:{port}/v1/chat/completions"
     payload = {
         "messages": messages,
         "max_tokens": max_tokens,
@@ -156,55 +168,11 @@ def chat_complete(
         "top_k": top_k,
         "min_p": min_p,
         "seed": seed,
-        "stream": False,
+        "stream": True,
     }
     if extra_kwargs:
         payload.update(extra_kwargs)
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    t0 = time.time()
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            res = json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        err_body = ""
-        try:
-            err_body = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        return {
-            "content": "",
-            "reasoning": "",
-            "elapsed_s": round(time.time() - t0, 3),
-            "completion_tokens": 0,
-            "prompt_tokens": 0,
-            "error": f"HTTP {e.code}: {err_body[:200]}",
-        }
-    except Exception as e:
-        return {
-            "content": "",
-            "reasoning": "",
-            "elapsed_s": round(time.time() - t0, 3),
-            "completion_tokens": 0,
-            "prompt_tokens": 0,
-            "error": f"Request error: {e}",
-        }
-    dt = time.time() - t0
-    choice = res["choices"][0]["message"]
-    content = choice.get("content") or ""
-    reasoning = choice.get("reasoning_content") or ""
-    usage = res.get("usage") or {}
-    return {
-        "content": content,
-        "reasoning": reasoning,
-        "elapsed_s": round(dt, 3),
-        "completion_tokens": usage.get("completion_tokens", 0),
-        "prompt_tokens": usage.get("prompt_tokens", 0),
-    }
+    return stream_chat_completion(port, payload, timeout=timeout, suite=suite, item_id=item_id, model_hint=_LIVE_HINT)
 
 
 def _fmt_grid_compact(grid: list[list[int]]) -> str:
@@ -263,6 +231,8 @@ def chat_complete_with_rescue(
     max_tokens: int,
     args: argparse.Namespace,
     rescue_hint: str = "Now output ONLY the final answer cleanly without further explanation.",
+    suite: str = "InklingEval",
+    item_id: str = "",
 ) -> dict[str, Any]:
     out = chat_complete(
         port,
@@ -273,6 +243,8 @@ def chat_complete_with_rescue(
         top_k=args.top_k,
         min_p=args.min_p,
         seed=args.seed,
+        suite=suite,
+        item_id=item_id,
     )
     if not out.get("error") and not out["content"].strip() and out["reasoning"].strip():
         rescue = chat_complete(
@@ -289,6 +261,8 @@ def chat_complete_with_rescue(
             min_p=args.min_p,
             seed=args.seed,
             extra_kwargs={"chat_template_kwargs": {"reasoning_effort": "none"}},
+            suite=suite,
+            item_id=f"{item_id} (rescue)" if item_id else "rescue",
         )
         if rescue["content"].strip():
             out["content"] = rescue["content"]
@@ -321,7 +295,9 @@ def eval_arc(port: int, zip_path: str, limit: int, args: argparse.Namespace, flu
             )
             out = chat_complete_with_rescue(
                 port, prompt, max(args.max_tokens, 2048), args,
-                rescue_hint="Output ONLY the final test output grid inside a ```text block (digits 0-9, one row per line)."
+                rescue_hint="Output ONLY the final test output grid inside a ```text block (digits 0-9, one row per line).",
+                suite=f"ARC-AGI-{'v2' if 'v2' in zip_path else 'v1'}",
+                item_id=f"{idx+1}/{len(ev_files)} {os.path.basename(name)}",
             )
             if out.get("error"):
                 skipped_ctx += 1
@@ -330,6 +306,7 @@ def eval_arc(port: int, zip_path: str, limit: int, args: argparse.Namespace, flu
             if ok:
                 correct += 1
             items.append({"id": os.path.basename(name), "ok": ok, "elapsed_s": out["elapsed_s"], "comp_toks": out["completion_tokens"], "has_content": bool(out["content"].strip()), "error": out.get("error")})
+            log_grade_and_rank(f"ARC-{'v2' if 'v2' in zip_path else 'v1'}", f"{idx+1}/{len(ev_files)} {os.path.basename(name)}", ok, out["elapsed_s"], out.get("completion_tokens", 0), correct, idx + 1, model_hint=_LIVE_HINT)
             if (idx + 1) % 10 == 0 or idx + 1 == len(ev_files):
                 print(f"  [ARC] {idx+1}/{len(ev_files)}: acc={correct/(idx+1)*100:.1f}% ({correct}/{idx+1}, ctx_err={skipped_ctx})", flush=True)
                 if flush_cb:
@@ -442,7 +419,9 @@ def eval_graphwalks_bfs(port: int, max_chars: int, limit: int, args: argparse.Na
         gold_set = set(str(x).strip() for x in (gold or []))
         out = chat_complete_with_rescue(
             port, pr, max(args.max_tokens, 2048), args,
-            rescue_hint="Return ONLY 'Final Answer: [node1, node2, ...]' on a single line."
+            rescue_hint="Return ONLY 'Final Answer: [node1, node2, ...]' on a single line.",
+            suite="GraphWalks-BFS",
+            item_id=f"{idx+1}/{len(rows)}",
         )
         txt = out["content"] or out["reasoning"]
         m = re.findall(r"Final Answer:\s*\[([^\]]*)\]", txt)
@@ -499,7 +478,9 @@ def eval_deepsearchqa(port: int, limit: int, args: argparse.Namespace, flush_cb=
         )
         out = chat_complete_with_rescue(
             port, pr, max(args.max_tokens, 512), args,
-            rescue_hint="End immediately with 'Final Answer: <answer>'."
+            rescue_hint="End immediately with 'Final Answer: <answer>'.",
+            suite="DeepSearchQA",
+            item_id=f"{idx+1}/{len(rows)}",
         )
         ans_gold = row["answer"].strip().lower()
         pred_line = (out["content"] or out["reasoning"]).strip()
@@ -509,6 +490,7 @@ def eval_deepsearchqa(port: int, limit: int, args: argparse.Namespace, flush_cb=
         if ok:
             correct += 1
         items.append({"idx": idx, "ok": ok, "elapsed_s": out["elapsed_s"]})
+        log_grade_and_rank("DeepSearchQA", f"{idx+1}/{len(rows)}", ok, out["elapsed_s"], out.get("completion_tokens", 0), correct, idx + 1, model_hint=_LIVE_HINT)
         if (idx + 1) % 20 == 0 or idx + 1 == len(rows):
             print(f"  [DeepSearchQA-ClosedBook] {idx+1}/{len(rows)}: acc={correct/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
@@ -546,26 +528,18 @@ def eval_longbench_short(port: int, limit: int, args: argparse.Namespace, flush_
     return {"n": len(items), "correct": correct, "acc_pct": round(correct / max(len(items), 1) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
-def _run_code_child(code: str, q: multiprocessing.Queue):
-    try:
-        ns = {}
-        exec(compile(code, "<he>", "exec"), ns, ns)
-        q.put(True)
-    except Exception:
-        q.put(False)
-
-
 def exec_with_timeout(code: str, timeout_s: float = 5.0) -> bool:
-    q = multiprocessing.Queue()
-    p = multiprocessing.Process(target=_run_code_child, args=(code, q))
-    p.start()
-    p.join(timeout_s)
-    if p.is_alive():
-        p.terminate()
-        p.join(1.0)
-        return False
     try:
-        return bool(q.get_nowait())
+        res = subprocess.run(
+            [sys.executable, "-"],
+            input=code,
+            text=True,
+            capture_output=True,
+            timeout=timeout_s,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return res.returncode == 0
     except Exception:
         return False
 
@@ -583,23 +557,32 @@ def eval_humaneval(port: int, limit: int, args: argparse.Namespace, flush_cb=Non
         )
         out = chat_complete_with_rescue(
             port, pr, max(args.max_tokens, 1536), args,
-            rescue_hint="Output ONLY the completed ```python function cleanly."
+            rescue_hint="Output ONLY the completed ```python function cleanly.",
+            suite="HumanEval",
+            item_id=f"{idx+1}/{len(rows)} {row['task_id']}",
         )
         txt = out["content"] or out["reasoning"]
         blocks = re.findall(r"```(?:python)?\s*([\s\S]*?)```", txt)
-        code = blocks[-1] if blocks else txt
+        if blocks:
+            code = blocks[-1]
+        else:
+            code = re.sub(r"^\s*```(?:python)?\s*\n?", "", txt)
+            code = re.sub(r"\n?```\s*$", "", code)
         if f"def {row['entry_point']}" not in code:
             full_code = row["prompt"] + "\n" + code + "\n" + row["test"] + f"\ncheck({row['entry_point']})\n"
         else:
-            full_code = code + "\n" + row["test"] + f"\ncheck({row['entry_point']})\n"
+            preamble = row["prompt"].split(f"def {row['entry_point']}")[0]
+            full_code = preamble + "\n" + code + "\n" + row["test"] + f"\ncheck({row['entry_point']})\n"
         ok = exec_with_timeout(full_code, 5.0)
         if ok:
             passed += 1
         items.append({"task_id": row["task_id"], "ok": ok, "elapsed_s": out["elapsed_s"], "comp_toks": out["completion_tokens"]})
+        log_grade_and_rank("HumanEval", f"{idx+1}/{len(rows)} {row['task_id']}", ok, out["elapsed_s"], out.get("completion_tokens", 0), passed, idx + 1, model_hint=_LIVE_HINT)
         if (idx + 1) % 20 == 0 or idx + 1 == len(rows):
             print(f"  [HumanEval] {idx+1}/{len(rows)}: pass@1={passed/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
                 flush_cb({"n": len(items), "passed": passed, "pass_at_1_pct": round(passed / max(len(items), 1) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items})
+    emit_ranking_snapshot(f"Leaderboard after HumanEval ({_LIVE_HINT})")
     return {"n": len(items), "passed": passed, "pass_at_1_pct": round(passed / max(len(items), 1) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
@@ -615,7 +598,9 @@ def eval_gsm8k(port: int, limit: int, args: argparse.Namespace, flush_cb=None) -
         pr = f"Solve this math problem step by step and end with '#### <number>'.\n\n{row['question']}"
         out = chat_complete_with_rescue(
             port, pr, max(args.max_tokens, 1536), args,
-            rescue_hint="End immediately with '#### <number>'."
+            rescue_hint="End immediately with '#### <number>'.",
+            suite="GSM8K",
+            item_id=f"{idx+1}/{len(rows)}",
         )
         txt = out["content"] or out["reasoning"] or ""
         m = re.findall(r"####\s*([-+]?[\d,]+\.?\d*)", txt)
@@ -629,19 +614,24 @@ def eval_gsm8k(port: int, limit: int, args: argparse.Namespace, flush_cb=None) -
         if ok:
             correct += 1
         items.append({"idx": idx, "ok": ok, "elapsed_s": out["elapsed_s"]})
+        log_grade_and_rank("GSM8K", f"{idx+1}/{len(rows)}", ok, out["elapsed_s"], out.get("completion_tokens", 0), correct, idx + 1, model_hint=_LIVE_HINT, note=f"pred={pred} gold={gold}")
         if (idx + 1) % 20 == 0 or idx + 1 == len(rows):
             print(f"  [GSM8K] {idx+1}/{len(rows)}: acc={correct/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
                 flush_cb({"n": len(items), "correct": correct, "acc_pct": round(correct / max(len(items), 1) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items})
+    emit_ranking_snapshot(f"Leaderboard after GSM8K ({_LIVE_HINT})")
     return {"n": len(items), "correct": correct, "acc_pct": round(correct / max(len(items), 1) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
 def run_llama_bench(bench_bin: str, model_path: str, ngl: int, ncmoe: int, reps: int = 10) -> list[dict[str, Any]]:
     env = os.environ.copy()
     env["PATH"] = f"{os.path.dirname(bench_bin)};" + env.get("PATH", "")
-    cmd = [bench_bin, "-m", model_path, "-ngl", str(ngl), "-r", str(reps), "-fa", "1", "-o", "json"]
+    cmd = [
+        bench_bin, "-m", model_path, "-ngl", str(ngl), "-r", str(reps), "-fa", "1",
+        "-t", "6", "-C", "0x555", "--prio", "2", "--poll", "50", "-o", "json",
+    ]
     if ncmoe > 0:
-        cmd += ["-ncmoe", str(ncmoe)]
+        cmd += ["-ncmoe", str(ncmoe), "-nopo", "1", "-lm", "none"]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
     if res.returncode != 0:
         raise RuntimeError(f"llama-bench failed: {res.stderr}\n{res.stdout}")
@@ -656,12 +646,18 @@ def run_wikitext2_ppl(ppl_bin: str, model_path: str, ngl: int, ncmoe: int, chunk
         "-m", model_path,
         "-f", os.path.join(OLD_DATA_DIR, "wikitext2_raw_test.txt"),
         "-c", "512",
+        "-b", "512",
+        "-ub", "512",
         "-ngl", str(ngl),
         "-fa", "on",
+        "-t", "6",
+        "-C", "0x555",
+        "--prio", "2",
+        "--poll", "50",
         "--chunks", str(chunks),
     ]
     if ncmoe > 0:
-        cmd += ["-ncmoe", str(ncmoe)]
+        cmd += ["-ncmoe", str(ncmoe), "--no-op-offload", "-lm", "none"]
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     out = res.stdout + "\n" + res.stderr
     m = re.search(r"Final estimate:\s*PPL\s*=\s*([\d.]+)\s*\+/-\s*([\d.]+)", out)
@@ -747,6 +743,7 @@ def main():
                 return _cb
 
             for s in server_suites:
+                emit_banner(f"SUITE {s.upper()} | {_LIVE_HINT}")
                 print(f"[*] Evaluating suite: {s}", flush=True)
                 if s == "arc_v1":
                     results["metrics"]["arc_v1"] = eval_arc(args.port, os.path.join(INKLING_DATA_DIR, "arc_agi_v1_eval.zip"), args.limit_arc1, args, flush_cb=_mk_cb("arc_v1"))

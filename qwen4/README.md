@@ -20,10 +20,16 @@ Both pruned primary shards (`-00001-of-00002.gguf`) share the identical **11.52 
 | Variant | Primary Shard (`-00001`) | Placement (`ncmoe`, VRAM) | Speed (`pp512 / tg128`) | WT2 PPL (`40ch`) | MMLU (`N=228`) | ARC-C (`N=150`) | MMLU-Pro (`N=112`) | GSM8K (`N=100`) | MGSM (`N=100`) | HumanEval (`N=164`) | Tool/JSON (`N=4`) |
 |:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | **Source 256exp (`UD-IQ2_S`)** | Full trunk + PLE | `ncmoe=36` | - | `6.90 ± 0.24` (`20ch`) | - | - | - | - | - | - | - |
-| **MAPLE `k'=128` (Flagship)** | **7.76 GB** (`7,761,919,136 B`) | `ncmoe=26`, `4,067 MiB` | `409.30 / 21.81 TPS` | **8.05 ± 0.21** | **75.00%** (`171/228`) | **94.00%** (`141/150`) | **56.25%** (`63/112`) | **73.00%** (`73/100`) | **66.00%** (`66/100`) | **26.22%** (`43/164`) | **100.0%** (`4/4`) |
-| **MAPLE `k'=88-EN` (Compact EN)** | **5.96 GB** (`5,958,368,416 B`) | `ncmoe=12`, `4,685 MiB` | **816.85 / 29.26 TPS** | `9.84 ± 0.26` | `57.02%` (`130/228`) | `80.67%` (`121/150`) | `38.39%` (`43/112`) | `54.00%` (`54/100`) | Excluded (EN-Only) | `7.32%` (`12/164`) | **100.0%** (`4/4`) |
+| **MAPLE `k'=160` (`UD-IQ2_XXS`, `effort=low`, NEW)** | **7.87 GB** (`7,866,514,624 B`) | `ncmoe=28`, `3,920 MiB` | **`483.82 / 8.24 TPS`** | **`8.25 ± 0.30` (`20ch`)** | **`77.19%` (`44/57`)** | `73.33%` (`22/30`) | **`68.57%` (`48/70`)** | **`93.33%` (`28/30`)** | - | **`96.67%` (`29/30`)** | **`100.0%` (`4/4`)** |
+| **MAPLE `k'=128` (`UD-IQ2_S`, `effort=off`, Legacy)** | **7.76 GB** (`7,761,919,136 B`) | `ncmoe=26`, `4,067 MiB` | `409.30 / 21.81 TPS` | `8.05 ± 0.21` | `75.00%` (`171/228`) | `94.00%` (`141/150`) | `56.25%` (`63/112`) | `73.00%` (`73/100`) | `66.00%` (`66/100`) | `27.44%` (`45/164`, fixed) | `100.0%` (`4/4`) |
+| **MAPLE `k'=88-EN` (`UD-IQ2_S`, `effort=off`, Legacy)** | **5.96 GB** (`5,958,368,416 B`) | `ncmoe=12`, `4,685 MiB` | `816.85 / 29.26 TPS` | `9.84 ± 0.26` | `57.02%` (`130/228`) | `80.67%` (`121/150`) | `38.39%` (`43/112`) | `54.00%` (`54/100`) | Excluded (EN-Only) | `7.32%` (`12/164`) | `100.0%` (`4/4`) |
 | `k'=63` (Negative Cliff Control) | `4.83 GB` (`4,831,149,216 B`) | `ncmoe=0`, `4,685 MiB` | `1204.05 / 38.80 TPS` | `13.63 ± 0.38` | `42.54%` (`97/228`) | - | - | - | - | `0.0%` (`0/140`) | `75.0%` (`3/4`) |
 | `k'=128` (`--strip-ple` Ablation) | Standalone trunk | `ncmoe=26` | - | `49.52 ± 2.42` (`20ch`) | - | - | - | - | - | - | - |
+
+> **Quality Audit & Upgrade Note (2026-12-28):**
+> - The new **`160exp TechAgent UD-IQ2_XXS`** checkpoint (`7.87 GB` + shared `11.52 GB` `-00002` PLE shard, evaluated with `effort=low, budget=512, --cache-ram 0 -ctxcp 0`) lifts `HumanEval@30` to **`96.67%`**, `GSM8K@30` to **`93.33%`**, `MMLU-Pro(70)` to **`68.57%`**, and **`TechAgent@20` to `95.0%` (`19/20`)** (vs `70%` low / `75%` off on `128exp`).
+> - HF shard upload for `Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf` is pending `hf auth login` (`-00002` is already byte-identical to `Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf` on HF).
+> - Note on `effort=off`: partial `k'=160` `off` eval scored `WT2 PPL 8.25`, `Tool/JSON 4/4`, `MMLU(57) 77.19%`, `ARC-C(30) 73.33%`, and `MMLU-Pro(50) 46.0%` before server restart; keep `effort=low` enabled for reasoning benchmarks.
 
 ### Key Scientific Takeaways
 

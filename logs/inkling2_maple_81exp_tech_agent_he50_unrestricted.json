@@ -1,0 +1,351 @@
+{
+  "model": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+  "size_bytes": 7871487936,
+  "config": {
+    "model": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+    "out_json": "E:\\maple\\logs\\inkling2_maple_81exp_tech_agent_he50_unrestricted.json",
+    "server_bin": "D:\\tools\\llama-cpp-mainline\\llama-server.exe",
+    "bench_bin": "D:\\tools\\llama-cpp-mainline\\llama-bench.exe",
+    "ppl_bin": "D:\\tools\\llama-cpp-mainline\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 13,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1536,
+    "reasoning_effort": "low",
+    "reasoning_budget": -1,
+    "suites": "humaneval",
+    "limit_arc1": 60,
+    "limit_arc2": 60,
+    "limit_gw": 60,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 100,
+    "limit_he": 50,
+    "limit_gsm": 100,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 40,
+    "bench_reps": 10
+  },
+  "metrics": {
+    "humaneval": {
+      "n": 50,
+      "passed": 41,
+      "pass_at_1_pct": 82.0,
+      "ci95": [
+        70.0,
+        92.0
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": true,
+          "elapsed_s": 70.162,
+          "comp_toks": 609
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": true,
+          "elapsed_s": 84.713,
+          "comp_toks": 962
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 28.209,
+          "comp_toks": 305
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": true,
+          "elapsed_s": 61.442,
+          "comp_toks": 714
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": true,
+          "elapsed_s": 34.799,
+          "comp_toks": 389
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": true,
+          "elapsed_s": 86.049,
+          "comp_toks": 994
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": true,
+          "elapsed_s": 91.342,
+          "comp_toks": 1090
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 79.849,
+          "comp_toks": 945
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 38.19,
+          "comp_toks": 421
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": true,
+          "elapsed_s": 99.833,
+          "comp_toks": 1223
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 172.865,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": false,
+          "elapsed_s": 65.835,
+          "comp_toks": 741
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 65.769,
+          "comp_toks": 743
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": false,
+          "elapsed_s": 44.167,
+          "comp_toks": 546
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 31.749,
+          "comp_toks": 367
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 48.425,
+          "comp_toks": 589
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 56.55,
+          "comp_toks": 643
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": true,
+          "elapsed_s": 45.333,
+          "comp_toks": 422
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 58.655,
+          "comp_toks": 643
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 33.478,
+          "comp_toks": 352
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": false,
+          "elapsed_s": 38.806,
+          "comp_toks": 394
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": true,
+          "elapsed_s": 51.377,
+          "comp_toks": 565
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 40.409,
+          "comp_toks": 442
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 32.548,
+          "comp_toks": 359
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 33.676,
+          "comp_toks": 370
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": false,
+          "elapsed_s": 83.427,
+          "comp_toks": 960
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": true,
+          "elapsed_s": 46.183,
+          "comp_toks": 531
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 19.992,
+          "comp_toks": 220
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 18.998,
+          "comp_toks": 198
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": true,
+          "elapsed_s": 24.169,
+          "comp_toks": 262
+        },
+        {
+          "task_id": "HumanEval/30",
+          "ok": true,
+          "elapsed_s": 35.382,
+          "comp_toks": 394
+        },
+        {
+          "task_id": "HumanEval/31",
+          "ok": false,
+          "elapsed_s": 44.044,
+          "comp_toks": 477
+        },
+        {
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "elapsed_s": 172.415,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/33",
+          "ok": true,
+          "elapsed_s": 115.781,
+          "comp_toks": 1418
+        },
+        {
+          "task_id": "HumanEval/34",
+          "ok": true,
+          "elapsed_s": 39.563,
+          "comp_toks": 473
+        },
+        {
+          "task_id": "HumanEval/35",
+          "ok": true,
+          "elapsed_s": 28.544,
+          "comp_toks": 330
+        },
+        {
+          "task_id": "HumanEval/36",
+          "ok": true,
+          "elapsed_s": 76.779,
+          "comp_toks": 950
+        },
+        {
+          "task_id": "HumanEval/37",
+          "ok": true,
+          "elapsed_s": 74.372,
+          "comp_toks": 907
+        },
+        {
+          "task_id": "HumanEval/38",
+          "ok": true,
+          "elapsed_s": 96.569,
+          "comp_toks": 1154
+        },
+        {
+          "task_id": "HumanEval/39",
+          "ok": true,
+          "elapsed_s": 84.599,
+          "comp_toks": 953
+        },
+        {
+          "task_id": "HumanEval/40",
+          "ok": true,
+          "elapsed_s": 84.105,
+          "comp_toks": 879
+        },
+        {
+          "task_id": "HumanEval/41",
+          "ok": true,
+          "elapsed_s": 64.999,
+          "comp_toks": 733
+        },
+        {
+          "task_id": "HumanEval/42",
+          "ok": true,
+          "elapsed_s": 31.851,
+          "comp_toks": 358
+        },
+        {
+          "task_id": "HumanEval/43",
+          "ok": true,
+          "elapsed_s": 63.202,
+          "comp_toks": 736
+        },
+        {
+          "task_id": "HumanEval/44",
+          "ok": false,
+          "elapsed_s": 46.052,
+          "comp_toks": 557
+        },
+        {
+          "task_id": "HumanEval/45",
+          "ok": true,
+          "elapsed_s": 37.582,
+          "comp_toks": 461
+        },
+        {
+          "task_id": "HumanEval/46",
+          "ok": true,
+          "elapsed_s": 121.295,
+          "comp_toks": 1534
+        },
+        {
+          "task_id": "HumanEval/47",
+          "ok": false,
+          "elapsed_s": 29.757,
+          "comp_toks": 352
+        },
+        {
+          "task_id": "HumanEval/48",
+          "ok": true,
+          "elapsed_s": 36.399,
+          "comp_toks": 433
+        },
+        {
+          "task_id": "HumanEval/49",
+          "ok": true,
+          "elapsed_s": 41.304,
+          "comp_toks": 483
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "output_corpus": "E:\\maple\\engine\\calibration_corpus_inkling_tech_agent_8gb.txt",
+  "total_bytes": 247097,
+  "total_items": 266,
+  "ascii_english_only": true,
+  "domain_bytes": {
+    "code": 68442,
+    "agent": 52889,
+    "math": 54092,
+    "research": 51112,
+    "tech_prose": 20031
+  },
+  "domain_counts": {
+    "code": 114,
+    "agent": 50,
+    "math": 57,
+    "research": 25,
+    "tech_prose": 20
+  },
+  "contamination_checks": {
+    "HumanEval": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "GSM8K_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "WikiText2_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MGSM_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MBPP_eval": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_dev": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "MMLU_Pro": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "ARC_C_test": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "LongBench_64k": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "CritPt": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "INK_data": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "INK_keywords": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "INK_violence": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    },
+    "INK_openai__graphwalks": {
+      "8gram_hits": 0,
+      "50char_hits": 0
+    }
+  }
+}

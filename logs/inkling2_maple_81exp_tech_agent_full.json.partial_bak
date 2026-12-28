@@ -1,0 +1,555 @@
+{
+  "model": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+  "size_bytes": 7871487936,
+  "config": {
+    "model": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+    "out_json": "E:\\maple\\logs\\inkling2_maple_81exp_tech_agent_full.json",
+    "server_bin": "D:\\tools\\llama-cpp-mainline\\llama-server.exe",
+    "bench_bin": "D:\\tools\\llama-cpp-mainline\\llama-bench.exe",
+    "ppl_bin": "D:\\tools\\llama-cpp-mainline\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 13,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1024,
+    "reasoning_effort": "low",
+    "reasoning_budget": 384,
+    "suites": "bench,wikitext2_ppl,humaneval,gsm8k,arc_v1,arc_v2,deepsearchqa,graphwalks",
+    "limit_arc1": 40,
+    "limit_arc2": 40,
+    "limit_gw": 25,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 50,
+    "limit_he": 164,
+    "limit_gsm": 100,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 40,
+    "bench_reps": 10
+  },
+  "metrics": {
+    "llama_bench": [
+      {
+        "build_commit": "171527522",
+        "build_number": 12774,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+        "model_type": "inkling2_loop ?B IQ3_XXS - 3.0625 bpw",
+        "model_size": 7859506176,
+        "model_n_params": 17085948480,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 13,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 1,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 512,
+        "n_gen": 0,
+        "n_depth": 0,
+        "test_time": "2026-12-07T00:30:05Z",
+        "avg_ns": 7709646060,
+        "stddev_ns": 239117245,
+        "avg_ts": 66.468092,
+        "stddev_ts": 2.071033,
+        "samples_ns": [
+          8062026700,
+          7519552700,
+          7285734300,
+          7658680700,
+          7870094300,
+          7684419800,
+          7567256900,
+          7999559900,
+          7581673900,
+          7867461400
+        ],
+        "samples_ts": [
+          63.5076,
+          68.0892,
+          70.2743,
+          66.8522,
+          65.0564,
+          66.6283,
+          67.6599,
+          64.0035,
+          67.5313,
+          65.0782
+        ]
+      },
+      {
+        "build_commit": "171527522",
+        "build_number": 12774,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "D:\\models\\inkling2_maple\\Inkling-2-Mini-MAPLE-81exp-TechAgent-IQ3_XXS.gguf",
+        "model_type": "inkling2_loop ?B IQ3_XXS - 3.0625 bpw",
+        "model_size": 7859506176,
+        "model_n_params": 17085948480,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 13,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 1,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 128,
+        "n_depth": 0,
+        "test_time": "2026-12-07T00:31:39Z",
+        "avg_ns": 10010998490,
+        "stddev_ns": 202708023,
+        "avg_ts": 12.790767,
+        "stddev_ts": 0.265094,
+        "samples_ns": [
+          9541766100,
+          9876455100,
+          10176439300,
+          10109397700,
+          9915409000,
+          10074457100,
+          9976579000,
+          10274834100,
+          10095514600,
+          10069132900
+        ],
+        "samples_ts": [
+          13.4147,
+          12.9601,
+          12.5781,
+          12.6615,
+          12.9092,
+          12.7054,
+          12.83,
+          12.4576,
+          12.6789,
+          12.7121
+        ]
+      }
+    ],
+    "wikitext2_ppl": {
+      "ppl": 7.9403,
+      "ppl_se": 0.19846,
+      "chunks": 40,
+      "raw_tail": " | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | \n0.05.163.428 I perplexity: tokenizing the input ..\n0.05.498.115 I perplexity: tokenization took 334.675 ms\n0.05.504.759 I perplexity: calculating perplexity over 40 chunks, n_ctx=512, batch_size=512, n_seq=1\n0.20.337.838 I perplexity: 14.83 seconds per pass - ETA 5.31.572.091 I Final estimate: PPL = 7.9403 +/- 0.19846\n"
+    },
+    "humaneval": {
+      "n": 60,
+      "passed": 36,
+      "pass_at_1_pct": 60.0,
+      "ci95": [
+        46.67,
+        71.67
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": true,
+          "elapsed_s": 61.46,
+          "comp_toks": 586
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": true,
+          "elapsed_s": 54.959,
+          "comp_toks": 577
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 28.626,
+          "comp_toks": 305
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": true,
+          "elapsed_s": 40.741,
+          "comp_toks": 441
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": false,
+          "elapsed_s": 36.537,
+          "comp_toks": 389
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": false,
+          "elapsed_s": 49.164,
+          "comp_toks": 512
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": false,
+          "elapsed_s": 39.254,
+          "comp_toks": 420
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 50.698,
+          "comp_toks": 536
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": false,
+          "elapsed_s": 41.413,
+          "comp_toks": 421
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": false,
+          "elapsed_s": 51.283,
+          "comp_toks": 568
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 51.527,
+          "comp_toks": 554
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": false,
+          "elapsed_s": 46.39,
+          "comp_toks": 503
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": false,
+          "elapsed_s": 40.961,
+          "comp_toks": 440
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": true,
+          "elapsed_s": 41.403,
+          "comp_toks": 450
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 34.082,
+          "comp_toks": 367
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 39.458,
+          "comp_toks": 429
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": false,
+          "elapsed_s": 39.338,
+          "comp_toks": 420
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": true,
+          "elapsed_s": 40.813,
+          "comp_toks": 422
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 50.329,
+          "comp_toks": 552
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 33.35,
+          "comp_toks": 352
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": false,
+          "elapsed_s": 39.422,
+          "comp_toks": 394
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": false,
+          "elapsed_s": 53.033,
+          "comp_toks": 565
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 48.145,
+          "comp_toks": 524
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 33.11,
+          "comp_toks": 359
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 33.229,
+          "comp_toks": 370
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": true,
+          "elapsed_s": 55.237,
+          "comp_toks": 607
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": false,
+          "elapsed_s": 48.737,
+          "comp_toks": 531
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 20.689,
+          "comp_toks": 220
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 19.196,
+          "comp_toks": 198
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": false,
+          "elapsed_s": 25.29,
+          "comp_toks": 262
+        },
+        {
+          "task_id": "HumanEval/30",
+          "ok": true,
+          "elapsed_s": 38.594,
+          "comp_toks": 394
+        },
+        {
+          "task_id": "HumanEval/31",
+          "ok": false,
+          "elapsed_s": 43.675,
+          "comp_toks": 477
+        },
+        {
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "elapsed_s": 57.219,
+          "comp_toks": 608
+        },
+        {
+          "task_id": "HumanEval/33",
+          "ok": true,
+          "elapsed_s": 58.584,
+          "comp_toks": 670
+        },
+        {
+          "task_id": "HumanEval/34",
+          "ok": true,
+          "elapsed_s": 41.766,
+          "comp_toks": 473
+        },
+        {
+          "task_id": "HumanEval/35",
+          "ok": true,
+          "elapsed_s": 32.23,
+          "comp_toks": 330
+        },
+        {
+          "task_id": "HumanEval/36",
+          "ok": true,
+          "elapsed_s": 48.683,
+          "comp_toks": 536
+        },
+        {
+          "task_id": "HumanEval/37",
+          "ok": true,
+          "elapsed_s": 52.088,
+          "comp_toks": 560
+        },
+        {
+          "task_id": "HumanEval/38",
+          "ok": false,
+          "elapsed_s": 46.636,
+          "comp_toks": 517
+        },
+        {
+          "task_id": "HumanEval/39",
+          "ok": false,
+          "elapsed_s": 60.626,
+          "comp_toks": 662
+        },
+        {
+          "task_id": "HumanEval/40",
+          "ok": false,
+          "elapsed_s": 59.905,
+          "comp_toks": 640
+        },
+        {
+          "task_id": "HumanEval/41",
+          "ok": true,
+          "elapsed_s": 38.954,
+          "comp_toks": 414
+        },
+        {
+          "task_id": "HumanEval/42",
+          "ok": true,
+          "elapsed_s": 32.907,
+          "comp_toks": 358
+        },
+        {
+          "task_id": "HumanEval/43",
+          "ok": true,
+          "elapsed_s": 42.919,
+          "comp_toks": 448
+        },
+        {
+          "task_id": "HumanEval/44",
+          "ok": false,
+          "elapsed_s": 54.665,
+          "comp_toks": 621
+        },
+        {
+          "task_id": "HumanEval/45",
+          "ok": true,
+          "elapsed_s": 40.093,
+          "comp_toks": 452
+        },
+        {
+          "task_id": "HumanEval/46",
+          "ok": true,
+          "elapsed_s": 50.433,
+          "comp_toks": 564
+        },
+        {
+          "task_id": "HumanEval/47",
+          "ok": false,
+          "elapsed_s": 31.594,
+          "comp_toks": 352
+        },
+        {
+          "task_id": "HumanEval/48",
+          "ok": true,
+          "elapsed_s": 38.706,
+          "comp_toks": 433
+        },
+        {
+          "task_id": "HumanEval/49",
+          "ok": true,
+          "elapsed_s": 43.787,
+          "comp_toks": 483
+        },
+        {
+          "task_id": "HumanEval/50",
+          "ok": false,
+          "elapsed_s": 40.043,
+          "comp_toks": 443
+        },
+        {
+          "task_id": "HumanEval/51",
+          "ok": true,
+          "elapsed_s": 52.808,
+          "comp_toks": 567
+        },
+        {
+          "task_id": "HumanEval/52",
+          "ok": true,
+          "elapsed_s": 42.81,
+          "comp_toks": 481
+        },
+        {
+          "task_id": "HumanEval/53",
+          "ok": true,
+          "elapsed_s": 37.886,
+          "comp_toks": 429
+        },
+        {
+          "task_id": "HumanEval/54",
+          "ok": true,
+          "elapsed_s": 50.235,
+          "comp_toks": 545
+        },
+        {
+          "task_id": "HumanEval/55",
+          "ok": true,
+          "elapsed_s": 46.953,
+          "comp_toks": 501
+        },
+        {
+          "task_id": "HumanEval/56",
+          "ok": false,
+          "elapsed_s": 44.286,
+          "comp_toks": 485
+        },
+        {
+          "task_id": "HumanEval/57",
+          "ok": true,
+          "elapsed_s": 53.484,
+          "comp_toks": 579
+        },
+        {
+          "task_id": "HumanEval/58",
+          "ok": false,
+          "elapsed_s": 37.692,
+          "comp_toks": 363
+        },
+        {
+          "task_id": "HumanEval/59",
+          "ok": false,
+          "elapsed_s": 47.271,
+          "comp_toks": 535
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,375 @@
+{
+  "model": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+  "size_bytes": 4391439808,
+  "config": {
+    "model": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+    "out_json": "E:\\maple\\logs\\sub6_baseline_inkling_56exp_nc0.json",
+    "server_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-server.exe",
+    "bench_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-bench.exe",
+    "ppl_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 0,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1024,
+    "reasoning_effort": "low",
+    "reasoning_budget": 384,
+    "suites": "bench,wikitext2_ppl,humaneval,gsm8k",
+    "limit_arc1": 60,
+    "limit_arc2": 60,
+    "limit_gw": 60,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 100,
+    "limit_he": 30,
+    "limit_gsm": 30,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 20,
+    "bench_reps": 10
+  },
+  "metrics": {
+    "llama_bench": [
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+        "model_type": "inkling2_loop ?B IQ2_XXS - 2.0625 bpw",
+        "model_size": 4379459840,
+        "model_n_params": 12306990080,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 512,
+        "n_gen": 0,
+        "n_depth": 0,
+        "test_time": "2026-12-09T13:02:36Z",
+        "avg_ns": 592257100,
+        "stddev_ns": 8546395,
+        "avg_ts": 864.649407,
+        "stddev_ts": 12.319461,
+        "samples_ns": [
+          609700900,
+          590046700,
+          597115700,
+          603089800,
+          587854300,
+          588865400,
+          582308300,
+          585033000,
+          587349300,
+          591207600
+        ],
+        "samples_ts": [
+          839.756,
+          867.728,
+          857.455,
+          848.961,
+          870.964,
+          869.469,
+          879.259,
+          875.164,
+          871.713,
+          866.024
+        ]
+      },
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "E:\\maple\\models\\Inkling-2-Mini-MAPLE-56exp-Blended-IQ2_XXS.gguf",
+        "model_type": "inkling2_loop ?B IQ2_XXS - 2.0625 bpw",
+        "model_size": 4379459840,
+        "model_n_params": 12306990080,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 128,
+        "n_depth": 0,
+        "test_time": "2026-12-09T13:02:44Z",
+        "avg_ns": 3150026600,
+        "stddev_ns": 136863236,
+        "avg_ts": 40.703264,
+        "stddev_ts": 1.757319,
+        "samples_ns": [
+          2985611300,
+          3014296500,
+          3005960200,
+          3062441000,
+          3071623900,
+          3242472000,
+          3238529400,
+          3232537000,
+          3374650700,
+          3272144000
+        ],
+        "samples_ts": [
+          42.8723,
+          42.4643,
+          42.5821,
+          41.7967,
+          41.6718,
+          39.4761,
+          39.5241,
+          39.5974,
+          37.9299,
+          39.1181
+        ]
+      }
+    ],
+    "wikitext2_ppl": {
+      "ppl": 30.8152,
+      "ppl_se": 1.2476,
+      "chunks": 20,
+      "raw_tail": "S = 890 | USE_GRAPHS = 1 | FA_QUANTS = f16-f16,q8_0-q8_0,q4_0-q4_0,q8_0-q4_0,bf16-bf16 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | \n0.05.453.026 I perplexity: tokenizing the input ..\n0.07.164.852 I perplexity: tokenization took 1711.81 ms\n0.07.167.162 I perplexity: calculating perplexity over 20 chunks, n_ctx=512, batch_size=512, n_seq=1\n0.08.398.617 I perplexity: 1.23 seconds per pass - ETA 0.21.666.681 I Final estimate: PPL = 30.8152 +/- 1.24760\n"
+    },
+    "humaneval": {
+      "n": 30,
+      "passed": 21,
+      "pass_at_1_pct": 70.0,
+      "ci95": [
+        53.33,
+        86.67
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": true,
+          "elapsed_s": 12.775,
+          "comp_toks": 476
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": false,
+          "elapsed_s": 51.16,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 4.391,
+          "comp_toks": 161
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": true,
+          "elapsed_s": 11.777,
+          "comp_toks": 448
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": false,
+          "elapsed_s": 51.02,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": false,
+          "elapsed_s": 50.397,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": false,
+          "elapsed_s": 50.215,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 8.644,
+          "comp_toks": 335
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 8.201,
+          "comp_toks": 318
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": false,
+          "elapsed_s": 6.261,
+          "comp_toks": 241
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 50.091,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": true,
+          "elapsed_s": 11.334,
+          "comp_toks": 447
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 7.703,
+          "comp_toks": 300
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": true,
+          "elapsed_s": 5.052,
+          "comp_toks": 194
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 7.73,
+          "comp_toks": 306
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 7.571,
+          "comp_toks": 295
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 12.284,
+          "comp_toks": 483
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": false,
+          "elapsed_s": 50.354,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 13.085,
+          "comp_toks": 514
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": false,
+          "elapsed_s": 34.312,
+          "comp_toks": 1348
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": true,
+          "elapsed_s": 23.91,
+          "comp_toks": 934
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": true,
+          "elapsed_s": 3.665,
+          "comp_toks": 135
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 9.367,
+          "comp_toks": 369
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 3.118,
+          "comp_toks": 120
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 5.346,
+          "comp_toks": 207
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": false,
+          "elapsed_s": 12.265,
+          "comp_toks": 481
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": true,
+          "elapsed_s": 8.151,
+          "comp_toks": 309
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 11.172,
+          "comp_toks": 442
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 9.598,
+          "comp_toks": 377
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": true,
+          "elapsed_s": 20.984,
+          "comp_toks": 829
+        }
+      ]
+    }
+  }
+}

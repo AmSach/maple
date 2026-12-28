@@ -1,0 +1,392 @@
+{
+  "model": "D:\\models\\inkling2_maple\\_cand_UD-Q2_K_XL_ta.gguf",
+  "size_bytes": 7901740992,
+  "config": {
+    "model": "D:\\models\\inkling2_maple\\_cand_UD-Q2_K_XL_ta.gguf",
+    "out_json": "E:\\maple\\logs\\bakeoff_ta_UD-Q2_K_XL_108exp_b033.json",
+    "server_bin": "D:\\tools\\llama-cpp-mainline\\llama-server.exe",
+    "bench_bin": "D:\\tools\\llama-cpp-mainline\\llama-bench.exe",
+    "ppl_bin": "D:\\tools\\llama-cpp-mainline\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 18,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1024,
+    "reasoning_effort": "low",
+    "reasoning_budget": 384,
+    "suites": "humaneval,gsm8k",
+    "limit_arc1": 60,
+    "limit_arc2": 60,
+    "limit_gw": 60,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 100,
+    "limit_he": 30,
+    "limit_gsm": 30,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 40,
+    "bench_reps": 10
+  },
+  "metrics": {
+    "humaneval": {
+      "n": 30,
+      "passed": 29,
+      "pass_at_1_pct": 96.67,
+      "ci95": [
+        90.0,
+        100.0
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": true,
+          "elapsed_s": 150.968,
+          "comp_toks": 398
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": true,
+          "elapsed_s": 130.995,
+          "comp_toks": 490
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 53.887,
+          "comp_toks": 391
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": true,
+          "elapsed_s": 25.853,
+          "comp_toks": 154
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": true,
+          "elapsed_s": 52.906,
+          "comp_toks": 415
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": true,
+          "elapsed_s": 48.891,
+          "comp_toks": 374
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": true,
+          "elapsed_s": 87.067,
+          "comp_toks": 636
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 30.115,
+          "comp_toks": 224
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 42.341,
+          "comp_toks": 301
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": true,
+          "elapsed_s": 59.892,
+          "comp_toks": 433
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 75.495,
+          "comp_toks": 577
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": true,
+          "elapsed_s": 50.905,
+          "comp_toks": 413
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 39.025,
+          "comp_toks": 269
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": true,
+          "elapsed_s": 35.846,
+          "comp_toks": 261
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 25.991,
+          "comp_toks": 179
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 24.828,
+          "comp_toks": 182
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 32.431,
+          "comp_toks": 229
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": true,
+          "elapsed_s": 40.032,
+          "comp_toks": 252
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 57.346,
+          "comp_toks": 400
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 50.359,
+          "comp_toks": 396
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": true,
+          "elapsed_s": 66.348,
+          "comp_toks": 483
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": true,
+          "elapsed_s": 50.653,
+          "comp_toks": 386
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 47.929,
+          "comp_toks": 340
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 24.107,
+          "comp_toks": 173
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 51.144,
+          "comp_toks": 366
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": true,
+          "elapsed_s": 61.588,
+          "comp_toks": 486
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": true,
+          "elapsed_s": 41.072,
+          "comp_toks": 313
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 21.329,
+          "comp_toks": 162
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 22.016,
+          "comp_toks": 160
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": true,
+          "elapsed_s": 36.902,
+          "comp_toks": 247
+        }
+      ]
+    },
+    "gsm8k": {
+      "n": 30,
+      "correct": 30,
+      "acc_pct": 100.0,
+      "ci95": [
+        100.0,
+        100.0
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "ok": true,
+          "elapsed_s": 26.038
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "elapsed_s": 24.769
+        },
+        {
+          "idx": 2,
+          "ok": true,
+          "elapsed_s": 65.926
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "elapsed_s": 21.376
+        },
+        {
+          "idx": 4,
+          "ok": true,
+          "elapsed_s": 37.671
+        },
+        {
+          "idx": 5,
+          "ok": true,
+          "elapsed_s": 48.144
+        },
+        {
+          "idx": 6,
+          "ok": true,
+          "elapsed_s": 22.077
+        },
+        {
+          "idx": 7,
+          "ok": true,
+          "elapsed_s": 60.931
+        },
+        {
+          "idx": 8,
+          "ok": true,
+          "elapsed_s": 70.712
+        },
+        {
+          "idx": 9,
+          "ok": true,
+          "elapsed_s": 28.582
+        },
+        {
+          "idx": 10,
+          "ok": true,
+          "elapsed_s": 31.134
+        },
+        {
+          "idx": 11,
+          "ok": true,
+          "elapsed_s": 29.97
+        },
+        {
+          "idx": 12,
+          "ok": true,
+          "elapsed_s": 66.04
+        },
+        {
+          "idx": 13,
+          "ok": true,
+          "elapsed_s": 54.619
+        },
+        {
+          "idx": 14,
+          "ok": true,
+          "elapsed_s": 38.6
+        },
+        {
+          "idx": 15,
+          "ok": true,
+          "elapsed_s": 46.277
+        },
+        {
+          "idx": 16,
+          "ok": true,
+          "elapsed_s": 42.327
+        },
+        {
+          "idx": 17,
+          "ok": true,
+          "elapsed_s": 33.515
+        },
+        {
+          "idx": 18,
+          "ok": true,
+          "elapsed_s": 24.154
+        },
+        {
+          "idx": 19,
+          "ok": true,
+          "elapsed_s": 42.372
+        },
+        {
+          "idx": 20,
+          "ok": true,
+          "elapsed_s": 70.178
+        },
+        {
+          "idx": 21,
+          "ok": true,
+          "elapsed_s": 44.506
+        },
+        {
+          "idx": 22,
+          "ok": true,
+          "elapsed_s": 35.54
+        },
+        {
+          "idx": 23,
+          "ok": true,
+          "elapsed_s": 19.835
+        },
+        {
+          "idx": 24,
+          "ok": true,
+          "elapsed_s": 34.901
+        },
+        {
+          "idx": 25,
+          "ok": true,
+          "elapsed_s": 31.876
+        },
+        {
+          "idx": 26,
+          "ok": true,
+          "elapsed_s": 58.966
+        },
+        {
+          "idx": 27,
+          "ok": true,
+          "elapsed_s": 31.445
+        },
+        {
+          "idx": 28,
+          "ok": true,
+          "elapsed_s": 19.458
+        },
+        {
+          "idx": 29,
+          "ok": true,
+          "elapsed_s": 36.616
+        }
+      ]
+    }
+  }
+}

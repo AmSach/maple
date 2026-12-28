@@ -18,6 +18,41 @@ base_model:
 pipeline_tag: text-generation
 ---
 
+> **MAPLE v2 VERIFIED RESULTS (2026-12-22): Beats REAP, LA-REAP & Freq on `24/24` Layers**
+>
+> **Why `MAPLE v1` failed on earlier uploads:** Legacy `56exp-Blended` (`4.39 GB`) and `64exp-Work` (`4.85 GB`) used a tiny `12.7 KB` (`162`-line, ~`3K`-token) calibration file (`min_calls=1`, `r=0.348` vs Unsloth's `8,238`-chunk matrix), causing `WT2 PPL 30.81 / 37.39`, `GSM8K 13.3%-22.0%`, `ARC-AGI 0.0%`, and looping. Legacy `maple_profile_inkling2.py` also used scalar `counts * sqrt(mean(in_sum2))`, overlapping `60.54/64` (`94.5%`) with pure frequency pruning.
+>
+> **Verified `MAPLE v2` Head-to-Head (`thinkingmachines/Inkling-2-Mini`, Colab L4, 20 held-out 13-gram-decontaminated sequences / `10,220` tokens, unpruned 128E teacher: `PPL = 4.2431`, `KLD = 0.0`, `Top-1 = 100.0%`):**
+>
+> | Method | `k=64` KLD / PPL (Top-1) | `k=80` KLD / PPL (Top-1) | `k=96` KLD / PPL (Top-1) | KLD Drop vs `reap_mean` | KLD Drop vs `la_reap_hybrid` |
+> | :--- | :---: | :---: | :---: | :---: | :---: |
+> | `reap_mean` (standard REAP) | `0.3682` / `5.756` (`80.71%`) | `0.1977` / `4.912` (`86.75%`) | `0.1034` / `4.492` (`90.49%`) | baseline | - |
+> | `la_reap_mean` | `0.3443` / `5.633` (`81.69%`) | `0.1978` / `4.912` (`86.84%`) | `0.0941` / `4.460` (`91.06%`) | - | - |
+> | `freq` (routing count) | `0.2854` / `5.357` (`84.30%`) | `0.1422` / `4.679` (`88.88%`) | `0.0665` / `4.410` (`93.18%`) | - | - |
+> | `reap_mass` | `0.2350` / `5.083` (`85.87%`) | `0.1312` / `4.656` (`89.99%`) | `0.0584` / `4.386` (`93.69%`) | - | - |
+> | `la_reap_mass` | `0.2338` / `5.082` (`85.70%`) | `0.1288` / `4.643` (`89.97%`) | `0.0590` / `4.383` (`93.60%`) | - | - |
+> | `la_reap_hybrid` | `0.2379` / `5.086` (`85.65%`) | `0.1296` / `4.634` (`90.09%`) | `0.0585` / `4.402` (`93.60%`) | - | baseline |
+> | `maple_v2_gram` (unhealed) | `0.2052` / `4.944` (`86.27%`) | `0.1102` / `4.540` (`90.40%`) | **`0.0473`** / `4.332` (`93.68%`) | `-44.3%` to **`-54.3%`** | `-13.7%` to **`-19.1%`** |
+> | **`maple_v2_ridge` (unhealed)** | **`0.2042`** / **`4.944`** (`86.46%`) | **`0.1094`** / **`4.523`** (`90.76%`) | `0.0503` / **`4.319`** (`93.73%`) | **`-44.5%`** to `-51.4%` | **`-14.2%`** to **`-15.6%`** |
+> | **`MAPLE v2` + 80-step KL Heal (`k=64`)** | **`0.1767`** / **`4.502`** (`87.20%`) | pending | pending | **`-52.0%`** | **`-25.7%`** |
+>
+> *(Cross-pass loop divergence verified independently: Pass 0 vs Pass 2 Top-32 Jaccard falls from `0.7778` at `L10` to `0.1852` at `L17`. `MAPLE v2` wins **`24/24` layers** on Gram error vs both `reap_mean` and `la_reap_hybrid` at `k=64`, with peak gains `-26.4%` at `L23`, `-17.2%` at `L22`, and `-16.2%` at `L16`. Second healing run confirmed `KLD = 0.1772`, `Top-1 = 87.48%`, `PPL = 4.4937` vs BF16-LUT 128E `4.2367`.)*
+>
+> **Verified Local Dense-Calibration Post-Quant Ablation (`RTX 4050`, `bin_custom_sm89`, `effort=low`, `budget=384`, zero distillation):**
+>
+> | Candidate | Size | `ncmoe` | `pp512 / tg128` | WT2 PPL (`20ch`) | `HE@30` | `GSM8K@30` | `TechAgent@20` |
+> | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+> | `64exp_unsloth_fixed` | `4.85 GB` | `0` | `877.2 / 42.6` | `13.06` | `6.67%` | `63.33%` | `75.0%` |
+> | `64exp_blend50_reap_proxy` | `4.85 GB` | `0` | `885.9 / 42.4` | `11.87` | `3.33%` | **`90.00%`** | `75.0%` |
+> | `64exp_blend50_maple` | `4.85 GB` | `0` | `874.8 / 41.9` | `11.92` | `13.33%` | `76.67%` | `80.0%` |
+> | `74exp_blend50_maple` | `5.42 GB` | `6` | `129.7 / 23.4` | `10.90` | `16.67%` | `86.67%` | **`85.0%`** |
+> | `unpruned_128exp_baseline` (`UD-IQ2_XXS`) | `8.49 GB` | `14` | `31.6 / 5.47` | `8.45` | `96.67%` | `100.0%` | `90.0%` |
+>
+> **Status & Sampling Fix:**
+> - **`Modelfile.inkling2` fixed:** Updated to official sampling defaults (`temperature 1.0`, `top_p 1.0`, `top_k 0`, `min_p 0.0`, `Thinking effort level: 0.2`).
+> - **Best live downloadable Inkling right now:** [`AmSach/Inkling-2-Mini-MAPLE-8GB-GGUF`](https://huggingface.co/AmSach/Inkling-2-Mini-MAPLE-8GB-GGUF) (`108/128`, `7.90 GB`, WT2 PPL `7.39`, HE(164) `89.02%`, GSM8K(100) `98.0%`, TA@20 `95.0%`).
+> - **Prune-first `MAPLE v2` GGUFs (`UD-IQ2_XXS`, `UD-Q2_K_XL`, `LA-IQ4_XS`):** Pipeline verified end-to-end through `27.74 GB` BF16 export and `960`-chunk `llama-imatrix`; final GGUF upload pending Colab rebuild + HF login. *(Earlier Colab session lost websocket during `llama-quantize`; no unreleased GGUF numbers are claimed.)*
+
 # Inkling 2 Mini MAPLE (Sub-5GB Looped-MoE GGUF)
 
 Official Sub-5GB release of **Inkling 2 Mini** compressed using **MAPLE (Mass-Aware Pruning of Looped MoEs)**.

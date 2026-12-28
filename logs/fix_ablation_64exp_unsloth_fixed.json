@@ -1,0 +1,516 @@
+{
+  "model": "E:\\maple\\models\\_cand_64exp_unsloth_fixed.gguf",
+  "size_bytes": 4846417344,
+  "config": {
+    "model": "E:\\maple\\models\\_cand_64exp_unsloth_fixed.gguf",
+    "out_json": "E:\\maple\\logs\\fix_ablation_64exp_unsloth_fixed.json",
+    "server_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-server.exe",
+    "bench_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-bench.exe",
+    "ppl_bin": "E:\\llama-cpp-sm89\\build_sm89\\bin_custom_sm89\\llama-perplexity.exe",
+    "port": 8097,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 0,
+    "ctk": "q8_0",
+    "ctv": "q8_0",
+    "temp": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "seed": 42,
+    "max_tokens": 1024,
+    "reasoning_effort": "low",
+    "reasoning_budget": 384,
+    "suites": "bench,wikitext2_ppl,humaneval,gsm8k",
+    "limit_arc1": 60,
+    "limit_arc2": 60,
+    "limit_gw": 60,
+    "limit_lb": 25,
+    "limit_sr": 100,
+    "limit_fort": 100,
+    "limit_dsq": 100,
+    "limit_he": 30,
+    "limit_gsm": 30,
+    "gw_max_chars": 20000,
+    "ppl_chunks": 20,
+    "bench_reps": 5
+  },
+  "metrics": {
+    "llama_bench": [
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "E:\\maple\\models\\_cand_64exp_unsloth_fixed.gguf",
+        "model_type": "inkling2_loop ?B IQ2_XXS - 2.0625 bpw",
+        "model_size": 4834437376,
+        "model_n_params": 13836256768,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 512,
+        "n_gen": 0,
+        "n_depth": 0,
+        "test_time": "2026-12-21T23:51:03Z",
+        "avg_ns": 583831820,
+        "stddev_ns": 11596937,
+        "avg_ts": 877.236938,
+        "stddev_ts": 17.122781,
+        "samples_ns": [
+          603271500,
+          580774700,
+          572091500,
+          582535000,
+          580486400
+        ],
+        "samples_ts": [
+          848.706,
+          881.581,
+          894.962,
+          878.917,
+          882.019
+        ]
+      },
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "E:\\maple\\models\\_cand_64exp_unsloth_fixed.gguf",
+        "model_type": "inkling2_loop ?B IQ2_XXS - 2.0625 bpw",
+        "model_size": 4834437376,
+        "model_n_params": 13836256768,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 128,
+        "n_depth": 0,
+        "test_time": "2026-12-21T23:51:08Z",
+        "avg_ns": 3006230600,
+        "stddev_ns": 32982180,
+        "avg_ts": 42.582373,
+        "stddev_ts": 0.471246,
+        "samples_ns": [
+          2952992300,
+          3000380600,
+          3034271900,
+          3032109900,
+          3011398300
+        ],
+        "samples_ts": [
+          43.3459,
+          42.6613,
+          42.1847,
+          42.2148,
+          42.5052
+        ]
+      }
+    ],
+    "wikitext2_ppl": {
+      "ppl": 13.0616,
+      "ppl_se": 0.49221,
+      "chunks": 20,
+      "raw_tail": "S = 890 | USE_GRAPHS = 1 | FA_QUANTS = f16-f16,q8_0-q8_0,q4_0-q4_0,q8_0-q4_0,bf16-bf16 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | \n0.08.343.609 I perplexity: tokenizing the input ..\n0.10.190.519 I perplexity: tokenization took 1846.89 ms\n0.10.191.691 I perplexity: calculating perplexity over 20 chunks, n_ctx=512, batch_size=512, n_seq=1\n0.11.436.627 I perplexity: 1.24 seconds per pass - ETA 0.25.034.832 I Final estimate: PPL = 13.0616 +/- 0.49221\n"
+    },
+    "humaneval": {
+      "n": 30,
+      "passed": 2,
+      "pass_at_1_pct": 6.67,
+      "ci95": [
+        0.0,
+        16.67
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": false,
+          "elapsed_s": 40.453,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": false,
+          "elapsed_s": 50.466,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": false,
+          "elapsed_s": 39.582,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": false,
+          "elapsed_s": 14.26,
+          "comp_toks": 557
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": false,
+          "elapsed_s": 13.892,
+          "comp_toks": 543
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": false,
+          "elapsed_s": 39.45,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": false,
+          "elapsed_s": 39.363,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": false,
+          "elapsed_s": 39.965,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": false,
+          "elapsed_s": 40.172,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": false,
+          "elapsed_s": 40.973,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 42.063,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": false,
+          "elapsed_s": 41.896,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": false,
+          "elapsed_s": 41.903,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": false,
+          "elapsed_s": 41.487,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": false,
+          "elapsed_s": 40.271,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": false,
+          "elapsed_s": 39.318,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": false,
+          "elapsed_s": 39.325,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": false,
+          "elapsed_s": 39.434,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": false,
+          "elapsed_s": 39.334,
+          "comp_toks": 1535
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": false,
+          "elapsed_s": 50.71,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": false,
+          "elapsed_s": 17.87,
+          "comp_toks": 685
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": false,
+          "elapsed_s": 39.781,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": false,
+          "elapsed_s": 13.991,
+          "comp_toks": 536
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 11.574,
+          "comp_toks": 448
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": false,
+          "elapsed_s": 39.554,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": false,
+          "elapsed_s": 39.565,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": false,
+          "elapsed_s": 49.801,
+          "comp_toks": 1920
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": false,
+          "elapsed_s": 39.891,
+          "comp_toks": 1536
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 12.878,
+          "comp_toks": 471
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": false,
+          "elapsed_s": 41.905,
+          "comp_toks": 1536
+        }
+      ]
+    },
+    "gsm8k": {
+      "n": 30,
+      "correct": 19,
+      "acc_pct": 63.33,
+      "ci95": [
+        46.67,
+        80.0
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "ok": false,
+          "elapsed_s": 4.541
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "elapsed_s": 4.498
+        },
+        {
+          "idx": 2,
+          "ok": false,
+          "elapsed_s": 42.621
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "elapsed_s": 2.509
+        },
+        {
+          "idx": 4,
+          "ok": true,
+          "elapsed_s": 8.296
+        },
+        {
+          "idx": 5,
+          "ok": true,
+          "elapsed_s": 9.465
+        },
+        {
+          "idx": 6,
+          "ok": false,
+          "elapsed_s": 5.83
+        },
+        {
+          "idx": 7,
+          "ok": false,
+          "elapsed_s": 13.822
+        },
+        {
+          "idx": 8,
+          "ok": true,
+          "elapsed_s": 11.121
+        },
+        {
+          "idx": 9,
+          "ok": true,
+          "elapsed_s": 7.504
+        },
+        {
+          "idx": 10,
+          "ok": false,
+          "elapsed_s": 7.355
+        },
+        {
+          "idx": 11,
+          "ok": false,
+          "elapsed_s": 6.174
+        },
+        {
+          "idx": 12,
+          "ok": true,
+          "elapsed_s": 12.937
+        },
+        {
+          "idx": 13,
+          "ok": true,
+          "elapsed_s": 4.809
+        },
+        {
+          "idx": 14,
+          "ok": false,
+          "elapsed_s": 10.319
+        },
+        {
+          "idx": 15,
+          "ok": true,
+          "elapsed_s": 12.474
+        },
+        {
+          "idx": 16,
+          "ok": true,
+          "elapsed_s": 11.709
+        },
+        {
+          "idx": 17,
+          "ok": true,
+          "elapsed_s": 10.157
+        },
+        {
+          "idx": 18,
+          "ok": true,
+          "elapsed_s": 4.726
+        },
+        {
+          "idx": 19,
+          "ok": false,
+          "elapsed_s": 8.036
+        },
+        {
+          "idx": 20,
+          "ok": false,
+          "elapsed_s": 13.235
+        },
+        {
+          "idx": 21,
+          "ok": true,
+          "elapsed_s": 11.95
+        },
+        {
+          "idx": 22,
+          "ok": true,
+          "elapsed_s": 5.14
+        },
+        {
+          "idx": 23,
+          "ok": true,
+          "elapsed_s": 5.246
+        },
+        {
+          "idx": 24,
+          "ok": true,
+          "elapsed_s": 6.356
+        },
+        {
+          "idx": 25,
+          "ok": false,
+          "elapsed_s": 13.407
+        },
+        {
+          "idx": 26,
+          "ok": false,
+          "elapsed_s": 12.852
+        },
+        {
+          "idx": 27,
+          "ok": true,
+          "elapsed_s": 42.484
+        },
+        {
+          "idx": 28,
+          "ok": true,
+          "elapsed_s": 6.018
+        },
+        {
+          "idx": 29,
+          "ok": true,
+          "elapsed_s": 10.496
+        }
+      ]
+    }
+  }
+}

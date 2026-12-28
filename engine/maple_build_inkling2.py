@@ -104,11 +104,22 @@ def _align_up(x: int, align: int) -> int:
     return ((x + align - 1) // align) * align
 
 
-def build_inkling2_maple(src_path: str, map_path: str, dst_path: str, source_experts: int = 128, target_experts: int = 56):
+def build_inkling2_maple(
+    src_path: str,
+    map_path: str,
+    dst_path: str,
+    source_experts: int = 128,
+    target_experts: int = 56,
+    alpha_scales_path: str | None = None,
+):
     t0 = time.time()
     file_size = os.path.getsize(src_path)
     with open(map_path, "r", encoding="utf-8") as f:
         layer_experts = json.load(f)
+    alpha_by_layer: dict[str, list[float]] = {}
+    if alpha_scales_path:
+        with open(alpha_scales_path, "r", encoding="utf-8") as f:
+            alpha_by_layer = json.load(f)
 
     # Read up to 64 MiB prefix containing header + KV + tensor info table
     read_sz = min(file_size, 64 * 1024 * 1024)
@@ -231,11 +242,20 @@ def build_inkling2_maple(src_path: str, map_path: str, dst_path: str, source_exp
                 written_rel = ro
             if selected is not None:
                 base_off = src_data_start + src_ro
-                for exp_id in selected:
+                scale_alphas = None
+                if alpha_by_layer and nm.endswith("ffn_down_exps.scale") and ttype == 0 and exp_stride == 4:
+                    parts = nm.split(".")
+                    l_str = parts[1] if len(parts) > 2 else ""
+                    if l_str in alpha_by_layer and len(alpha_by_layer[l_str]) == len(selected):
+                        scale_alphas = alpha_by_layer[l_str]
+                for sel_pos, exp_id in enumerate(selected):
                     fin.seek(base_off + exp_id * exp_stride)
                     data = fin.read(exp_stride)
                     if len(data) != exp_stride:
                         raise IOError(f"Short read on {nm} exp {exp_id}")
+                    if scale_alphas is not None:
+                        orig_scale = struct.unpack("<f", data)[0]
+                        data = struct.pack("<f", float(orig_scale * scale_alphas[sel_pos]))
                     fout.write(data)
                 written_rel += out_bytes
             else:
@@ -266,5 +286,6 @@ if __name__ == "__main__":
     p.add_argument("--output", required=True)
     p.add_argument("--source-experts", type=int, default=128)
     p.add_argument("--target-experts", type=int, default=56)
+    p.add_argument("--alpha-scales", default=None, help="Optional JSON mapping layer index -> list of Ridge multipliers for ffn_down_exps.scale")
     args = p.parse_args()
-    build_inkling2_maple(args.source, args.map, args.output, args.source_experts, args.target_experts)
+    build_inkling2_maple(args.source, args.map, args.output, args.source_experts, args.target_experts, args.alpha_scales)
