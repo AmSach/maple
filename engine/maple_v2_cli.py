@@ -17,7 +17,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from maple_v2_solver import load_layer_stats_npz, solve_layer_pruning
+from maple_baselines_hope import refine_subset_2opt, solve_best_bqp_hybrid, solve_hope_slsqp_qp
+from maple_export_hf_universal import write_universal_manifest
+from maple_v2_solver import build_normalized_gram, load_layer_stats_npz, solve_layer_pruning
 from maple_v3_allocator import compute_layer_error_curves, optimize_nonuniform_allocation
 from maple_v4_joint_optimizer import build_joint_choices_from_stats, solve_joint_kb_knapsack_dp
 
@@ -232,6 +234,55 @@ def cmd_joint_alloc(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_manifest(args: argparse.Namespace) -> int:
+    raw = json.loads(Path(args.map).read_text(encoding="utf-8"))
+    # Accept either simple {layer: [indices]} or MAPLE v4 joint plan {"plan": {layer: {"keep_indices": ..., "bits": ...}}}.
+    layer_bits: Dict[int, float] = {}
+    if isinstance(raw, dict) and "plan" in raw and isinstance(raw["plan"], dict):
+        keep_map = {int(k): [int(x) for x in v["keep_indices"]] for k, v in raw["plan"].items()}
+        layer_bits = {int(k): float(v["bits"]) for k, v in raw["plan"].items() if "bits" in v}
+    else:
+        keep_map = {int(k): [int(x) for x in v] for k, v in raw.items()}
+
+    out = write_universal_manifest(
+        out_path=args.out_manifest,
+        model_id=args.model_id,
+        num_experts_orig=args.num_experts_orig,
+        keep_map=keep_map,
+        layer_bits=layer_bits if layer_bits else None,
+        default_quant_format=args.quant_format,
+    )
+    print(f"[maple export-manifest] wrote universal vLLM/SGLang/TRT-LLM/MLX/GGUF manifest -> {out}")
+    return 0
+
+
+def cmd_compare_hope(args: argparse.Namespace) -> int:
+    stats_list = load_layer_stats_npz(args.stats)
+    for target_k in [int(k.strip()) for k in args.k_values.split(",") if k.strip()]:
+        slsqp_raw_errs = []
+        slsqp_2opt_errs = []
+        rg_2opt_errs = []
+        hybrid_errs = []
+        for layer_stats in stats_list:
+            gram, total_e = build_normalized_gram(layer_stats, normalize_passes=True)
+            num_prune = layer_stats.num_experts - target_k
+            k_sr, o_sr, _ = solve_hope_slsqp_qp(gram, num_prune=num_prune, maxiter=200)
+            _, o_s2 = refine_subset_2opt(gram, k_sr)
+            rg_res = solve_layer_pruning(layer_stats, target_experts=target_k, method="maple_v2_gram", normalize_passes=True)
+            _, o_hyb, _ = solve_best_bqp_hybrid(gram, num_prune=num_prune, maxiter=200)
+            slsqp_raw_errs.append(o_sr / total_e)
+            slsqp_2opt_errs.append(o_s2 / total_e)
+            rg_2opt_errs.append(rg_res.relative_error_raw)
+            hybrid_errs.append(o_hyb / total_e)
+        print(
+            f"k={target_k:3d} | HOPE-SLSQP(raw)={sum(slsqp_raw_errs)/len(stats_list):.5f} "
+            f"| SLSQP+2opt={sum(slsqp_2opt_errs)/len(stats_list):.5f} "
+            f"| MAPLE-RG+2opt={sum(rg_2opt_errs)/len(stats_list):.5f} "
+            f"| Hybrid={sum(hybrid_errs)/len(stats_list):.5f}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="maple-v2", description="MAPLE v2 universal MoE pruning and recovery CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -291,6 +342,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_joint.add_argument("--no-pass-norm", action="store_true")
     p_joint.add_argument("--out-json", required=True)
     p_joint.set_defaults(func=cmd_joint_alloc)
+
+    p_exp = sub.add_parser("export-manifest", help="Emit universal vLLM/SGLang/TRT-LLM/MLX/GGUF deployment manifest")
+    p_exp.add_argument("--map", required=True)
+    p_exp.add_argument("--model-id", required=True)
+    p_exp.add_argument("--num-experts-orig", type=int, required=True)
+    p_exp.add_argument("--quant-format", default="MXFP4", choices=["MXFP4", "NVFP4", "FP8_DYNAMIC", "INT4"])
+    p_exp.add_argument("--out-manifest", required=True)
+    p_exp.set_defaults(func=cmd_export_manifest)
+
+    p_hope = sub.add_parser("compare-hope", help="Compare faithful AWS HOPE SLSQP BQP vs MAPLE RG+2opt on signed Gram")
+    p_hope.add_argument("--stats", required=True)
+    p_hope.add_argument("--k-values", default="64,80,96")
+    p_hope.set_defaults(func=cmd_compare_hope)
 
     return parser
 

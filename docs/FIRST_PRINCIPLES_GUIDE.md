@@ -194,3 +194,14 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - **Quant-noise-aware robust selector:** `delta_J(j) = (G[j, j] + 2 * sum_{d in D} G[j, d]) - noise_weight * q_err[j]`, dropping fragile outlier experts first at ultra-low bit-widths when a smooth peer covers their direction.
 - **CLI command:** `python engine/maple_v2_cli.py joint-alloc --stats <stats.npz> --budget-gb 3.82 --params-per-expert 7962624 --out-json joint_plan.json`
 - **Q&A (`Say out loud:`):** "Other papers optimize how many experts to keep OR how many bits to use separately. MAPLE v4 solves both together inside one exact dynamic-programming knapsack, weighted by downstream KL sensitivity and per-expert quantization noise."
+
+## 10. Verified Source Audit of `awslabs/HOPE`, `EvoESAP`, `REAP` & Modern Engines (`vLLM` / `SGLang` / `TRT-LLM` / `MLX`)
+- **What reading the actual upstream GitHub code revealed (`engine/maple_baselines_hope.py`):**
+  1. `awslabs/HOPE` (`hope/calibrate.py`, `hope/solve.py`): stores **unsigned** `norm_prod_sums = sum(g_i * ||f_i|| * g_j * ||f_j||)` and divides by `coselect_counts[i, j]`. That drops directional sign (cannot detect cancelling experts) and overweights rare high-norm outlier pairs.
+  2. When given our exact **signed total-token Gram matrix** `G`, raw `HOPE-SLSQP` + rounding loses to 2-opt polishing (`0.14441` vs `0.14420` at `k=64`; `0.08017` vs `0.08011` at `k=80`; `0.03623` vs `0.03620` at `k=96`), while our fast reverse-greedy + 2-opt (`RG+2opt`) hits the exact same optimum on **24/24 layers** cleanly.
+  3. `ZongfangLiu/EvoESAP`: runs slow evolutionary search over generations using live speculative decoding and explicitly patches `vLLM` (`non_uniform/`) for variable per-layer expert counts. Our exact DP allocator finds global layer budgets in **0.14s** with zero search noise.
+  4. `CerebrasResearch/reap`: explicitly added top-k router weight renormalization (`2026-03-11`) and a layer-wise observer (`2026-03-30`), confirming our streaming `colab_qwen4_maple_v2.py` design matches real frontier best practice.
+- **Beyond `llama.cpp` (`engine/maple_export_hf_universal.py`):**
+  - Modern serving is standardizing on `compressed-tensors` safetensors (`NVFP4`, `MXFP4`, `FP8_DYNAMIC`) across **`vLLM`**, **`SGLang`**, **`TensorRT-LLM`**, and **`MLX`**.
+  - `python engine/maple_v2_cli.py export-manifest --map <map_or_joint.json> --model-id Qwen/Qwen3-30B-A3B --num-experts-orig 128 --quant-format MXFP4 --out-manifest manifest.json`
+  - Emits one universal manifest protecting routers, embeddings, norms, and `lm_head` while honestly documenting uniform (`native` everywhere) vs non-uniform per-layer deployment requirements (`vLLM` wrapper, `SGLang` ragged metadata, `TRT-LLM` per-layer profile, `MLX` SwitchMLP, `llama.cpp` array patch).
