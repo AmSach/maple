@@ -1,0 +1,59 @@
+# MAPLE Zero-Training Breakthrough Research Log
+
+Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-training MoE pruning baselines (`REAP`, `awslabs/HOPE`, `FN-Prune`, `MoNE`, `Tilted Novice`, and our prior `MAPLE-Seq`) on `allenai/OLMoE-1B-7B-0125-Instruct` at **exact 50% MoE MLP compression** (`32,768` total SwiGLU neurons/layer, zero gradient training), before scaling winners to `Qwen3-30B-A3B`, `Qwen4-35B-A3B`, `Gemma-4-26B-A4B`, and `gpt-oss-20b`.
+
+## Unpruned Reference Floor (`64E x 1024`, `6.919B` params, `65,536` neurons/layer)
+- `WT2_1024`: **`11.4821`** (excess gap = `0.00`)
+- `WT2_256`: **`17.1797`** (excess gap = `0.00`)
+- `avg_dom_ppl` (Code/Math/Prose): **`9.6393`** (`code=2.8038`, `math=12.4744`, `prose=13.6398`)
+- `avg_dom_kld`: **`0.0000`** | `avg_dom_top1`: **`100.00%`**
+- `6-MCQ avg`: **`61.89%`** (`ARC-E=66.5`, `ARC-C=44.5`, `HellaSwag=69.33`, `WinoGrande=67.0`, `BoolQ=76.0`, `OBQA=48.0`)
+
+## Breakthrough Bar (Closing Gap to Unpruned Floor)
+- Published `FN-Prune` (Nov 2026): `WT2_1024 = 32.48` (excess **`+21.00`** over `11.48`).
+- Faithful `FN-Prune` reproduced here: `WT2_1024 = 41.65` (excess **`+30.17`**), `KLD = 1.486`, `MCQ = 42.86%` (drop **`-19.03`** pts).
+- Prior best zero-extra-byte `MAPLE-Seq` (`+0.000%`): `WT2_1024 = 24.23` (excess **`+12.75`**), `KLD = 0.980`, `MCQ = 51.00%` (drop **`-10.89`** pts).
+- **Major 2x-5x Breakthrough Target:**
+  - `WT2_1024`: **`<= 14.5 - 17.8`** (2x-4x less excess than `MAPLE-Seq`, **3.5x-7x less excess than published `FN-Prune`**)
+  - `avg_dom_kld`: **`<= 0.30 - 0.49`** (2x-5x lower than `MAPLE-Seq` / `FN-Prune`)
+  - `6-MCQ avg`: **`>= 56.5% - 59.5%`** (cut accuracy loss by 2x-4x from `-10.9` to `-2.4..-5.4` pts)
+
+## Complete Experiment Table (Exact Verified Real-GPU Runs, `mixed` Calibration Corpus)
+
+| Run / Method | Family | Extra % vs 64E | Effective Neurons/L | `WT2_1024` (excess) | `WT2_256` | `domPPL` | `KLD` | `Top1` | `MCQ` (drop) | Verdict |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| Unpruned 64E | Floor | `0.000%` | `65,536` | `11.48` (`0.00`) | `17.18` | `9.64` | `0.000` | `100.0%` | `61.89%` (`0.0`) | Floor |
+| `HOPE` raw (faithful) | Expert `32x1024` | `-50% MLP` | `32,768` | - | `81.77` | - | `1.883` | `51.7%` | `45.50%` (`-16.4`) | Baseline |
+| `REAP` raw (faithful) | Expert `32x1024` | `-50% MLP` | `32,768` | - | `70.73` | - | `1.642` | `55.6%` | `44.25%` (`-17.6`) | Baseline |
+| `FN-Prune` published (Nov 2026) | Expert `32x1024` | `-50% MLP` | `32,768` | `32.48` (`+21.00`) | - | - | - | - | - | Lit ref |
+| `fn_prune_exact` (faithful) | Expert `32x1024` | `0.000%` | `32,768` | `41.65` (`+30.17`) | `77.79` | `30.51` | `1.486` | `60.43%` | `42.86%` (`-19.0`) | Baseline |
+| `HOPE + alpha` | Expert `32x1024` | `0.000%` | `32,768` | - | `50.90` | - | `1.299` | `62.6%` | `51.95%` (`-9.9`) | Strong base |
+| `REAP + alpha` | Expert `32x1024` | `0.000%` | `32,768` | - | `44.12` | - | `1.154` | `65.3%` | `49.36%` (`-12.5`) | Strong base |
+| `fn_prune_alpha` | Expert `32x1024` | `0.000%` | `32,768` | `26.03` (`+14.55`) | `46.47` | `19.09` | `1.096` | `68.89%` | `50.28%` (`-11.6`) | Strong base |
+| `maple_fn_seq_alpha` | Expert `32x1024` | `0.000%` | `32,768` | `31.63` (`+20.15`) | `55.08` | - | `1.184` | `66.99%` | `47.70%` (`-14.2`) | LOST (`1/v_t` hurts) |
+| `maple_fn_mone_mean` | Expert + MoNE | `+0.030%` | `32,768` | `38.42` (`+26.94`) | `75.65` | - | `1.316` | `64.47%` | `46.89%` (`-15.0`) | Weak |
+| `maple_v2_seq_alpha` | Expert `32x1024` | `0.000%` | `32,768` | `24.23` (`+12.75`) | `42.89` | `17.63` | `0.980` | `70.26%` | `51.00%` (`-10.9`) | Prior best `0%` |
+| `reap_tilted_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `24.78` (`+13.30`) | `42.41` | `18.81` | `1.149` | `66.69%` | `46.72%` (`-15.2`) | MCQ drop (-4.3) |
+| `fn_tilted_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `34.41` (`+22.93`) | `63.23` | `20.31` | `1.018` | `69.42%` | `46.89%` (`-15.0`) | Weak |
+| `maple_v2_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `22.13` (`+10.65`) | `41.51` | `16.96` | `0.922` | `70.68%` | `46.89%` (`-15.0`) | Better PPL, MCQ -4.1 |
+
+## Key Diagnostic Discoveries
+1. **Why global (`C=1`) `Tilted Novice` hurts science MCQs (`ARC-E`/`ARC-C` `-7` to `-10` pts across REAP, FN-Prune, and MAPLE v2):**
+   - `code`, `math`, `prose`, `WT2_1024`, `BoolQ`, and `OpenBookQA` all *improved* with `maple_v2_c1_r64` (`WT2_1024 24.23 -> 22.13`, `code 3.47 -> 3.21`, `KLD 0.980 -> 0.922`).
+   - Replacing 32 distinct experts with a single averaged rank-64 linear proxy blurs rare factual discriminators needed for short `ARC-E` / `ARC-C` choices.
+2. **Why `maple_fn_seq_alpha` (`1/v_t` RMSNorm Jacobian) lost to Euclidean `MAPLE v2` (`31.63` vs `24.23`):**
+   - Weighting tokens by `1/v_t` down-weights high-variance residual spikes (rare factual/syntax pivots).
+3. **Why full-matrix `down_proj` Ridge (`lam=0.10`) overfit earlier (`WT2_256 = 110.8`):**
+   - Fitting `[1024, 2048]` per expert on only `~2,000` routed tokens (`N/p = 2`) exploded variance. Any `down_proj` healing needs proper GCV / 2-fold OOF Ridge tuning or low-rank / pooled shrinkage.
+
+## Active Queue & Next Novel Hypotheses
+1. **LIVE (`maple_v5_breakthrough`, `resid_ghost_v2`):**
+   - `maple_resid_c1_r64`, `c4_r32`, `maple_v2_c8_r64`, `maple_resid_c8_r64`, `c8_r64_js`, `c8_r128_js`, `c16_r64_js` + exact real `OOF R^2` across all `1,024` experts.
+2. **NEXT (`EXP-W`, Highest Upside - Zero-Training Neuron-Width & Heterogeneous-Width Compression):**
+   - Keep **exact 50% total SwiGLU neurons (`32,768` neurons/layer)** - IDENTICAL compression ratio as `32x1024` AND **50% lower active MLP FLOPs per token**!
+   - Variant W1: **Uniform `64 x 512`** (`inter=512` per expert, stock `OlmoeConfig`, zero custom kernel!) ranked by exact activation-weighted norm `E_m = sum_t (g_{t,e} a_{t,m})^2 ||d_m||^2` + **zero-heal** vs **per-expert `down_proj` Ridge (`lam` selected by exact GCV/LOO!)** vs **per-expert scalar `alpha`**.
+   - Variant W2: **Heterogeneous DP width `inter_e` (`sum_e inter_e = 32,768`, e.g., multiples of `64` or `128`)** via exact knapsack DP minimizing total layer residual MSE (high-load/high-rank experts keep `768-1024`, redundant experts shrink to `128-384` or `0`!).
+   - Variant W3: **Coupled Cross-Expert `down_proj` Ridge + Residual Healing (`sequential`)**: heal *after* slicing every layer so downstream layers see clean activations, testing **both** per-expert **activation-whitened** `down_proj` Ridge (`W_d <- (A^T A + lam I)^{-1} A^T Y_target`) AND **cross-expert shared-error** healing.
+   - Variant W4: **Neuron-Coherence / Pairwise Redundancy Pruning (`MAPLE-NeuronGram`)** inside each expert (greedy/Schur/2-opt on exact `[inter, inter]` neuron Gram instead of independent magnitude!).
+   - Variant W5: **`MAPLE-SwiGLU-Harvest` (Nonlinear Cross-Expert Super-Ghost)** for the `32x1024` fixed-expert track (`32E + M` top kurtosis/residual SwiGLU neurons harvested from the 32 dropped experts + Ridge `down_proj`, benchmarked fairly against keeping `33E` / `34E`).
+   - Variant W6: **`MAPLE-Fold` (Zero-Extra-Byte Coupled Low-Rank `down_proj` Absorption)** for pure `32x1024` (`+0.000%` extra bytes).
