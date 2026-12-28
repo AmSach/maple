@@ -41,6 +41,8 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `obs_64x512_zero` | Width `64x512` | `0.000%` | `32,768` | `31.85` (`+20.37`) | `53.27` | `21.08` | `1.176` | `65.27%` | `49.50%` (`-12.4`) | Better MCQ (`+0.9`), expects heal |
 | `wanda_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `26.38` (`+14.90`) | `47.67` | `19.76` | `1.084` | `67.78%` | `48.92%` (`-13.0`) | **`ARC-E 56.5%`**, `relErr 0.097` vs `WT2_256` overfit! |
 | `obs_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `27.91` (`+16.43`) | `49.00` | `20.66` | `1.103` | `67.36%` | `48.72%` (`-13.2`) | **`relErr 0.094` in-sample yet worse OOS -> proves i.i.d. GCV overfit!** |
+| `obs_64x512_gcv_seq` | Width `64x512` | `0.000%` | `32,768` | `27.92` (`+16.44`) | `49.98` | `19.82` | `1.109` | `66.81%` | `47.72%` (`-14.2`) | Sequential `cal64` overfit even deeper (`relErr 0.089`, worse MCQ) |
+| `obs_64x512_gcv_seq_alpha` | Width `64x512` | `0.000%` | `32,768` | `28.36` (`+16.88`) | `49.59` | `20.42` | `1.117` | `67.18%` | `47.08%` (`-14.8`) | `a=0.96`; **proves `64x512` `cal64` ceiling, pivoting to `SharedBasis`!** |
 
 ## Key Diagnostic Discoveries
 1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**

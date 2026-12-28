@@ -208,6 +208,92 @@
       },
       "avg_mcq": 48.72,
       "eval_sec": 32.4
+    },
+    {
+      "name": "obs_64x512_gcv_seq",
+      "cal_tag": "cal64",
+      "active_neurons_total": 524288,
+      "mlp_pct_of_orig": 50.0,
+      "mean_layer_rel_err": 0.0894,
+      "mean_alpha": 1.0,
+      "width_summary": {},
+      "eval_batches": "8/32",
+      "build_sec": 331.8,
+      "wt2_1024": 27.9207,
+      "wt2_ppl": 49.9846,
+      "avg_dom_ppl": 19.8209,
+      "avg_dom_kld": 1.1085,
+      "avg_dom_top1": 66.81,
+      "domains": {
+        "code": {
+          "ppl": 4.3549,
+          "kld": 0.6366,
+          "top1_pct": 78.4
+        },
+        "math": {
+          "ppl": 15.759,
+          "kld": 0.9737,
+          "top1_pct": 74.67
+        },
+        "prose": {
+          "ppl": 39.3488,
+          "kld": 1.7153,
+          "top1_pct": 47.35
+        }
+      },
+      "mcq": {
+        "arc_easy": 55.0,
+        "arc_challenge": 32.5,
+        "hellaswag": 47.33,
+        "winogrande": 51.0,
+        "boolq": 71.5,
+        "openbookqa": 29.0
+      },
+      "avg_mcq": 47.72,
+      "eval_sec": 31.9
+    },
+    {
+      "name": "obs_64x512_gcv_seq_alpha",
+      "cal_tag": "cal64",
+      "active_neurons_total": 524288,
+      "mlp_pct_of_orig": 50.0,
+      "mean_layer_rel_err": 0.0882,
+      "mean_alpha": 0.961,
+      "width_summary": {},
+      "eval_batches": "8/32",
+      "build_sec": 346.8,
+      "wt2_1024": 28.3556,
+      "wt2_ppl": 49.5949,
+      "avg_dom_ppl": 20.4201,
+      "avg_dom_kld": 1.1165,
+      "avg_dom_top1": 67.18,
+      "domains": {
+        "code": {
+          "ppl": 4.4691,
+          "kld": 0.6565,
+          "top1_pct": 78.46
+        },
+        "math": {
+          "ppl": 16.6345,
+          "kld": 0.979,
+          "top1_pct": 75.16
+        },
+        "prose": {
+          "ppl": 40.1566,
+          "kld": 1.7141,
+          "top1_pct": 47.91
+        }
+      },
+      "mcq": {
+        "arc_easy": 53.5,
+        "arc_challenge": 31.5,
+        "hellaswag": 46.0,
+        "winogrande": 53.0,
+        "boolq": 68.0,
+        "openbookqa": 30.5
+      },
+      "avg_mcq": 47.08,
+      "eval_sec": 31.8
     }
   ]
 }
