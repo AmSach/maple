@@ -160,8 +160,11 @@ def profile_layer_for_twinpack(
                 diag_act_sq[eid].add_(act_gated.pow(2).sum(dim=0).double())
                 mean_in_sig[eid].add_((x[tp].float() * w_sel[:, None]).sum(dim=0).double())
 
-    # Exact neuron output energy: H[j,j] * ||W_down[:, j]||^2
-    col_norms_sq = experts.down_proj.data.double().pow(2).sum(dim=1)  # [E, inter]
+    # Compute exact neuron output energy: H[j,j] * ||W_down[:, j]||^2 (row-by-row avoids 1 GiB FP64 OOM!).
+    col_norms_sq = torch.zeros(num_experts, inter_dim, dtype=torch.float64, device=device)
+    for eid in range(num_experts):
+        dn_e = experts.down_proj.data[eid].float()
+        col_norms_sq[eid] = dn_e.pow(2).sum(dim=0).double()
     neuron_scores = diag_act_sq * col_norms_sq
     return {
         "neuron_scores": neuron_scores.cpu(),
@@ -198,13 +201,13 @@ def build_twinpack_layer(
     elif pair_by == "input":
         sigs = prof["mean_in_sig"]
     else:
-        # Weight-space joint signature (gate_up + down).
-        w_flat = torch.cat(
-            [experts.gate_up_proj.data.float().reshape(num_experts, -1)[:, ::4],
-             experts.down_proj.data.float().reshape(num_experts, -1)[:, ::2]],
-            dim=1,
-        )
-        sigs = w_flat.cpu().numpy()
+        # Weight-space joint signature computed per expert on CPU (zero GPU OOM spike).
+        parts = []
+        for eid in range(num_experts):
+            gu_e = experts.gate_up_proj.data[eid].detach().float().reshape(-1)[::8].cpu()
+            dn_e = experts.down_proj.data[eid].detach().float().reshape(-1)[::4].cpu()
+            parts.append(torch.cat([gu_e, dn_e], dim=0))
+        sigs = torch.stack(parts, dim=0).numpy()
 
     # Optional hybrid: keep top `keep_full_top` highest-energy experts untouched, pack the rest!
     keep_full_ids: List[int] = []
@@ -333,41 +336,56 @@ def main() -> None:
     ]
 
     report: Dict[str, Any] = {"model_id": args.model_id, "baseline": baseline_metrics, "results": []}
+    prof_cache: Dict[int, Dict[str, Any]] = {}
+    teacher_stream_cpu: Optional[List[List[torch.Tensor]]] = None
 
     for spec in specs:
         t0 = time.time()
         unwrap_twinpack_mlps(model, device, load_dtype)
         restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
 
-        cur_t: List[torch.Tensor] = []
-        with torch.no_grad():
-            for s in cal_seqs:
-                cur_t.append(model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu())
         sequential = bool(spec["seq"])
+        if teacher_stream_cpu is None:
+            # Compute unpruned teacher stream once in chunks (only cache 64-seq subset for fast alpha!).
+            cur_t: List[torch.Tensor] = []
+            with torch.no_grad():
+                for s in cal_seqs:
+                    cur_t.append(model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu())
+        else:
+            cur_t = list(teacher_stream_cpu[0])
         cur_s = list(cur_t) if sequential else []
         alphas, splits = [], []
 
         for li in range(num_layers):
             layer = model.model.layers[li]
             mi_l, tg_l, aa_l, nxt_t = [], [], [], []
-            with torch.no_grad():
-                for s_idx, th_cpu in enumerate(cur_t):
-                    aa_t, mi_t, ho_t = _olmoe_layer_forward_components(
-                        layer, th_cpu.unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
-                    )
-                    nxt_t.append(ho_t[0].detach().cpu())
-                    if sequential:
-                        aa_s, mi_s, _ = _olmoe_layer_forward_components(
-                            layer, cur_s[s_idx].unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+            use_cache = (not sequential) and (li in prof_cache)
+            if use_cache and not bool(spec["alpha"]):
+                prof = prof_cache[li]
+            else:
+                with torch.no_grad():
+                    for s_idx, th_cpu in enumerate(cur_t):
+                        aa_t, mi_t, ho_t = _olmoe_layer_forward_components(
+                            layer, th_cpu.unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
                         )
-                        aa_l.append(aa_s[0].detach().cpu())
-                        mi_l.append(mi_s[0].detach().cpu())
-                        tg_l.append((ho_t[0] - aa_s[0]).to(torch.float16).cpu())
-                    else:
-                        mi_l.append(mi_t[0].detach().cpu())
-                        tg_l.append((ho_t[0] - aa_t[0]).to(torch.float16).cpu())
+                        nxt_t.append(ho_t[0].detach().cpu())
+                        if sequential:
+                            aa_s, mi_s, _ = _olmoe_layer_forward_components(
+                                layer, cur_s[s_idx].unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                            )
+                            aa_l.append(aa_s[0].detach().cpu())
+                            mi_l.append(mi_s[0].detach().cpu())
+                            tg_l.append((ho_t[0] - aa_s[0]).to(torch.float16).cpu())
+                        else:
+                            mi_l.append(mi_t[0].detach().cpu())
+                            tg_l.append((ho_t[0] - aa_t[0]).to(torch.float16).cpu())
+                if use_cache:
+                    prof = prof_cache[li]
+                else:
+                    prof = profile_layer_for_twinpack(layer, mi_l, num_experts, top_k, device, load_dtype)
+                    if not sequential:
+                        prof_cache[li] = prof
 
-            prof = profile_layer_for_twinpack(layer, mi_l, num_experts, top_k, device, load_dtype)
             wrapper, st = build_twinpack_layer(
                 layer, mi_l, tg_l, prof, num_experts, top_k, spec["mode"], spec["pair_by"],
                 int(spec["min_each"]), bool(spec["alpha"]), device, load_dtype, keep_full_top=int(spec["keep_top"])
@@ -382,8 +400,9 @@ def main() -> None:
                     for aa_cpu, mi_cpu in zip(aa_l, mi_l):
                         nxt_s.append((aa_cpu.to(device=device, dtype=load_dtype) + layer.mlp(mi_cpu.unsqueeze(0).to(device=device, dtype=load_dtype))[0]).detach().cpu())
                 cur_s = nxt_s
-            cur_t = nxt_t
-            del mi_l, tg_l, aa_l, nxt_t, prof
+            if nxt_t:
+                cur_t = nxt_t
+            del mi_l, tg_l, aa_l, nxt_t
             gc.collect()
             torch.cuda.empty_cache()
 
