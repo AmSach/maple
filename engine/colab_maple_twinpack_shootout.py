@@ -71,10 +71,7 @@ class TwinPackMoeWrapper(nn.Module):
         self.experts = experts
         self.register_buffer("orig_to_slot", orig_to_slot.long())
         self.top_k = int(top_k)
-        if slot_alphas is not None:
-            self.register_buffer("slot_alphas", slot_alphas.float())
-        else:
-            self.slot_alphas = None
+        self.register_buffer("slot_alphas", slot_alphas.float() if slot_alphas is not None else None)
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
         bsz, seq_len, hidden_dim = hidden_states.shape
@@ -276,7 +273,7 @@ def build_twinpack_layer(
                 num += float((yp * yt).sum().item())
                 den += float((yp * yp).sum().item())
         alpha_val = 1.0 if den < 1e-12 else max(0.55, min(1.45, num / den))
-        wrapper.register_buffer("slot_alphas", torch.full((num_slots,), alpha_val, dtype=torch.float32, device=device))
+        wrapper.slot_alphas = torch.full((num_slots,), alpha_val, dtype=torch.float32, device=device)
 
     return wrapper, {"alpha": round(alpha_val, 4), "mean_max_split": round(float(np.mean(split_ratios)), 3) if split_ratios else 0.5}
 
