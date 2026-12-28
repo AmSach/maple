@@ -588,8 +588,14 @@ def restore_full_and_slice(
     num_experts_orig: int,
     device: torch.device,
 ) -> None:
-    """Restore pristine full-model structure from CPU state_dict, then physically slice to `keep_map`."""
-    # Step 1: Recreate matching full-size tensor shapes before loading pristine weights.
+    """Restore pristine full weights ON CPU, physically slice ON CPU, then move ONLY kept student to GPU."""
+    # Step 1: Move model to CPU and release GPU memory so full 16-bit weights never double-allocate on VRAM.
+    model.to("cpu")
+    gc.collect()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+
+    # Step 2: Recreate full-size tensor shapes on CPU, load pristine weights, then slice directly on CPU.
     with torch.no_grad():
         for handle in moe_handles:
             if handle.experts_style != "fused3d":
@@ -603,16 +609,20 @@ def restore_full_and_slice(
                 if not key.startswith(prefix):
                     continue
                 if key.endswith(".gate_up_proj"):
-                    handle.moe_block.experts.gate_up_proj = nn.Parameter(full_cpu.to(device=device).contiguous())
+                    handle.moe_block.experts.gate_up_proj = nn.Parameter(full_cpu.clone().contiguous())
                 elif key.endswith(".down_proj"):
-                    handle.moe_block.experts.down_proj = nn.Parameter(full_cpu.to(device=device).contiguous())
-                elif key.endswith(".gate.weight") or key.endswith(".router.weight") or key.endswith(".base_gate.weight"):
-                    base_gate.weight = nn.Parameter(full_cpu.to(device=device).contiguous())
+                    handle.moe_block.experts.down_proj = nn.Parameter(full_cpu.clone().contiguous())
+                elif key.endswith(".gate.weight") or key.endswith(".router.weight"):
+                    base_gate.weight = nn.Parameter(full_cpu.clone().contiguous())
             if isinstance(gate_obj, MaskingRouterWrapper):
                 gate_obj.keep_mask = None
 
     model.load_state_dict(pristine_state_cpu, strict=True)
-    physically_slice_model_for_recovery(model, moe_handles, keep_map, device)
+    physically_slice_model_for_recovery(model, moe_handles, keep_map, torch.device("cpu"))
+    model.to(device)
+    gc.collect()
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
 
 
 def select_trainable_parameters(student: nn.Module, trainable_mode: str, device: torch.device) -> List[nn.Parameter]:
@@ -641,14 +651,15 @@ def select_trainable_parameters(student: nn.Module, trainable_mode: str, device:
         param.requires_grad_(True)
         selected.append(param)
 
-    adam_state_gb = (sum(param.numel() for param in selected) * 8.0) / (1024 ** 3)
-    free_bytes, _total_bytes = torch.cuda.mem_get_info(device)
-    free_gb = free_bytes / (1024 ** 3)
-    if adam_state_gb * 1.35 > free_gb:
-        raise RuntimeError(
-            f"trainable_mode={trainable_mode!r} needs ~{adam_state_gb:.2f} GiB AdamW states, "
-            f"but only {free_gb:.2f} GiB is free on {device}"
-        )
+    adam_state_gb = (sum(param.numel() for param in selected) * 12.0) / (1024 ** 3)  # FP32 master + m + v
+    if device.type == "cuda":
+        free_bytes, _total_bytes = torch.cuda.mem_get_info(device)
+        free_gb = free_bytes / (1024 ** 3)
+        if adam_state_gb * 1.25 > free_gb:
+            raise RuntimeError(
+                f"trainable_mode={trainable_mode!r} needs ~{adam_state_gb:.2f} GiB FP32 master+AdamW states, "
+                f"but only {free_gb:.2f} GiB is free on {device}"
+            )
     return selected
 
 
@@ -689,13 +700,16 @@ def run_recovery_round_exact(
         f"| steps={steps} | rounds={num_rounds} | teacher_on_gpu={teacher_on_gpu} | rkl_mix={reverse_kl_mix}"
     )
 
-    optimizer = torch.optim.AdamW(trainable_params, lr=learning_rate, weight_decay=0.0)
+    # Step 1: Maintain FP32 master weights + AdamW eps=1e-6 so FP16 GPUs (T4) never underflow to NaN.
+    master_params = [param.detach().float().clone().requires_grad_(True) for param in trainable_params]
+    optimizer = torch.optim.AdamW(master_params, lr=learning_rate, eps=1e-6, weight_decay=0.0, foreach=False)
     opd_config = ShortOPDConfig(min_repeat_ngram=4, max_repeat_cycles=3, reverse_kl_mix=reverse_kl_mix)
     rng = np.random.default_rng(7)
     start_time = time.time()
     saved_pct_sum = 0.0
     saved_count = 0
     skipped_empty = 0
+    skipped_nonfinite = 0
     total_trained_tokens = 0
 
     best_eval = _evaluate_model(student, val_seqs, val_teacher_lp, device)["metrics"]
@@ -779,17 +793,38 @@ def run_recovery_round_exact(
                 reverse_kl_mix=opd_config.reverse_kl_mix,
             )
             total_trained_tokens += int(loss_stats["active_tokens"])
-            optimizer.zero_grad(set_to_none=True)
+            student.zero_grad(set_to_none=True)
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(trainable_params, max_norm=1.0)
+
+            # Copy FP16/BF16 model gradients into FP32 master params, guard non-finite steps cleanly.
+            has_nonfinite = not math.isfinite(float(loss.detach().item()))
+            for model_param, master_param in zip(trainable_params, master_params):
+                if model_param.grad is None:
+                    master_param.grad = None
+                else:
+                    grad_fp32 = model_param.grad.detach().float()
+                    if not torch.isfinite(grad_fp32).all():
+                        has_nonfinite = True
+                    master_param.grad = grad_fp32
+
+            if has_nonfinite:
+                skipped_nonfinite += 1
+                optimizer.zero_grad(set_to_none=True)
+                continue
+
+            grad_norm = float(torch.nn.utils.clip_grad_norm_(master_params, max_norm=1.0).item())
             optimizer.step()
+            with torch.no_grad():
+                for model_param, master_param in zip(trainable_params, master_params):
+                    model_param.data.copy_(master_param.data.to(dtype=model_param.dtype))
+            optimizer.zero_grad(set_to_none=True)
 
             if global_step == 1 or global_step % 15 == 0 or global_step == steps:
                 log_message(
                     f"  [{label} r{round_idx + 1}/{effective_rounds} step {global_step:03d}/{steps}] "
                     f"FKL={loss_stats['forward_kl']:.4f} RKL={loss_stats['reverse_kl']:.4f} "
-                    f"toks={int(loss_stats['active_tokens'])} total_toks={total_trained_tokens} "
-                    f"elapsed={time.time() - start_time:.1f}s"
+                    f"gnorm={grad_norm:.3f} toks={int(loss_stats['active_tokens'])} "
+                    f"total_toks={total_trained_tokens} elapsed={time.time() - start_time:.1f}s"
                 )
 
         del cached_teacher_lp
@@ -815,6 +850,7 @@ def run_recovery_round_exact(
         "best_metrics": best_eval,
         "avg_loop_tokens_saved_pct": round(saved_pct_sum / max(1, saved_count), 2) if on_policy else 0.0,
         "skipped_empty_rollouts": skipped_empty,
+        "skipped_nonfinite_steps": skipped_nonfinite,
         "total_trained_tokens": total_trained_tokens,
         "elapsed_seconds": round(time.time() - start_time, 2),
         "trainable_params_m": round(trainable_millions, 2),
@@ -934,7 +970,7 @@ def main() -> None:
         )[0]
         for handle in moe_handles
     }
-    dp_result = optimize_nonuniform_allocation(
+    dp_raw = optimize_nonuniform_allocation(
         stats_list,
         avg_target_k=target_k,
         k_min=max(top_k, target_k // 2),
@@ -944,7 +980,24 @@ def main() -> None:
         use_pass_count_weighting=False,
         normalize_passes=False,
     )
-    one_shot_maps["maple_v3_dp_nonuniform"] = dp_result.keep_maps
+    one_shot_maps["maple_v3_dp_raw"] = dp_raw.keep_maps
+    dp_guarded = optimize_nonuniform_allocation(
+        stats_list,
+        avg_target_k=target_k,
+        k_min=max(top_k, int(round(target_k * 0.75))),
+        k_max=min(num_experts, int(round(target_k * 1.25))),
+        step=max(2, num_experts // 16),
+        method="maple_v2_gram",
+        use_pass_count_weighting=False,
+        normalize_passes=False,
+    )
+    one_shot_maps["maple_v3_dp_guarded"] = dp_guarded.keep_maps
+
+    one_shot_report_k: Dict[str, List[int]] = {
+        "maple_v3_dp_raw": [len(dp_raw.keep_maps[h.layer_idx]) for h in moe_handles],
+        "maple_v3_dp_guarded": [len(dp_guarded.keep_maps[h.layer_idx]) for h in moe_handles],
+    }
+    report["dp_per_layer_k"] = one_shot_report_k
 
     for method_name, keep_map in one_shot_maps.items():
         set_layer_masks(moe_handles, keep_map, num_experts, device)
@@ -955,11 +1008,20 @@ def main() -> None:
             f"| PPL={eval_metrics['ppl']:.4f} | Top1={eval_metrics['top1_pct']:.2f}%"
         )
 
+    # Pick the strictly best one-shot pruning map empirically for Stage 3 recovery (never force a worse map!).
+    best_oneshot_name = min(report["one_shot"].keys(), key=lambda key: report["one_shot"][key]["mean_kld"])
+    best_oneshot_map = one_shot_maps[best_oneshot_name]
+    report["recovery_init_map"] = best_oneshot_name
+    log_message(
+        f"[select] Best one-shot init map = {best_oneshot_name} "
+        f"(KLD={report['one_shot'][best_oneshot_name]['mean_kld']:.4f})"
+    )
+
     write_universal_manifest(
         out_path=out_dir / "maple_v3_universal_manifest.json",
         model_id=args.model_id,
         num_experts_orig=num_experts,
-        keep_map=one_shot_maps["maple_v3_dp_nonuniform"],
+        keep_map=best_oneshot_map,
         default_quant_format="MXFP4",
     )
 
@@ -990,9 +1052,9 @@ def main() -> None:
 
         eos_token_id = int(tokenizer.eos_token_id) if tokenizer.eos_token_id is not None else None
 
-        # Step 4A: One-shot MAPLE v3 + Off-Policy Forward KL (mode-covering baseline).
-        physically_slice_model_for_recovery(model, moe_handles, one_shot_maps["maple_v3_dp_nonuniform"], device)
-        report["recovery"]["maple_v3_offpolicy_fkl"] = run_recovery_round_exact(
+        # Step 4A: Best one-shot map + Off-Policy Forward KL (mode-covering baseline).
+        physically_slice_model_for_recovery(model, moe_handles, best_oneshot_map, device)
+        report["recovery"]["offpolicy_fkl"] = run_recovery_round_exact(
             student=model,
             teacher_model_cpu_or_gpu=teacher_model,
             teacher_on_gpu=teacher_on_gpu,
@@ -1011,12 +1073,12 @@ def main() -> None:
             label="OffPolicy-FKL",
         )
 
-        # Step 4B: One-shot 50% + ShortOPD (isolates on-policy rollouts + RKL mix vs off-policy FKL).
+        # Step 4B: Best one-shot 50% + ShortOPD (isolates on-policy rollouts + RKL mix vs off-policy FKL).
         if args.include_oneshot_opd:
             restore_full_and_slice(
-                model, pristine_state, moe_handles, one_shot_maps["maple_v3_dp_nonuniform"], num_experts, device
+                model, pristine_state, moe_handles, best_oneshot_map, num_experts, device
             )
-            report["recovery"]["maple_v3_oneshot_shortopd"] = run_recovery_round_exact(
+            report["recovery"]["oneshot_shortopd"] = run_recovery_round_exact(
                 student=model,
                 teacher_model_cpu_or_gpu=teacher_model,
                 teacher_on_gpu=teacher_on_gpu,
@@ -1035,18 +1097,14 @@ def main() -> None:
                 label="OneShot-ShortOPD-50pct",
             )
 
-        # Step 4C: Progressive 2-stage MAPLE v4 (25% -> ShortOPD -> 50% -> ShortOPD).
-        dp_mid = optimize_nonuniform_allocation(
-            stats_list,
-            avg_target_k=mid_k,
-            k_min=max(top_k, mid_k // 2),
-            k_max=num_experts,
-            step=max(2, num_experts // 16),
-            method="maple_v2_gram",
-            use_pass_count_weighting=False,
-            normalize_passes=False,
-        )
-        restore_full_and_slice(model, pristine_state, moe_handles, dp_mid.keep_maps, num_experts, device)
+        # Step 4C: Progressive 2-stage MAPLE v4 (25% uniform Gram -> ShortOPD -> 50% best -> ShortOPD).
+        mid_keep_map = {
+            layer_stat.layer_idx: solve_layer_pruning(
+                layer_stat, target_experts=mid_k, method="maple_v2_gram", normalize_passes=False
+            ).keep_indices
+            for layer_stat in stats_list
+        }
+        restore_full_and_slice(model, pristine_state, moe_handles, mid_keep_map, num_experts, device)
         stage1_res = run_recovery_round_exact(
             student=model,
             teacher_model_cpu_or_gpu=teacher_model,
@@ -1068,11 +1126,18 @@ def main() -> None:
         # Step 4D: Slice the STAGE-1 HEALED weights down to 50% cleanly (do NOT reload pristine!).
         stage2_keep_map: Dict[int, List[int]] = {}
         for handle in moe_handles:
-            stage1_keep = dp_mid.keep_maps[handle.layer_idx]
-            target_keep_set = set(one_shot_maps["maple_v3_dp_nonuniform"][handle.layer_idx])
+            stage1_keep = mid_keep_map[handle.layer_idx]
+            target_keep_set = set(best_oneshot_map[handle.layer_idx])
             local_kept = [local_idx for local_idx, orig_idx in enumerate(stage1_keep) if orig_idx in target_keep_set]
-            if len(local_kept) < top_k:
-                local_kept = list(range(min(top_k, len(stage1_keep))))
+            # If best_oneshot_map kept any expert dropped at 25%, pad from strongest remaining stage-1 experts.
+            if len(local_kept) < len(best_oneshot_map[handle.layer_idx]):
+                already = set(local_kept)
+                for candidate_local in range(len(stage1_keep)):
+                    if candidate_local not in already:
+                        local_kept.append(candidate_local)
+                        already.add(candidate_local)
+                        if len(local_kept) == len(best_oneshot_map[handle.layer_idx]):
+                            break
             stage2_keep_map[handle.layer_idx] = local_kept
 
         physically_slice_model_for_recovery(model, moe_handles, stage2_keep_map, device)
