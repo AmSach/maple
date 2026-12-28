@@ -42,7 +42,9 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `wanda_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `26.38` (`+14.90`) | `47.67` | `19.76` | `1.084` | `67.78%` | `48.92%` (`-13.0`) | **`ARC-E 56.5%`**, `relErr 0.097` vs `WT2_256` overfit! |
 | `obs_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `27.91` (`+16.43`) | `49.00` | `20.66` | `1.103` | `67.36%` | `48.72%` (`-13.2`) | **`relErr 0.094` in-sample yet worse OOS -> proves i.i.d. GCV overfit!** |
 | `obs_64x512_gcv_seq` | Width `64x512` | `0.000%` | `32,768` | `27.92` (`+16.44`) | `49.98` | `19.82` | `1.109` | `66.81%` | `47.72%` (`-14.2`) | Sequential `cal64` overfit even deeper (`relErr 0.089`, worse MCQ) |
-| `obs_64x512_gcv_seq_alpha` | Width `64x512` | `0.000%` | `32,768` | `28.36` (`+16.88`) | `49.59` | `20.42` | `1.117` | `67.18%` | `47.08%` (`-14.8`) | `a=0.96`; **proves `64x512` `cal64` ceiling, pivoting to `SharedBasis`!** |
+| `obs_64x512_gcv_seq_alpha` | Width `64x512` | `0.000%` | `32,768` | `28.36` (`+16.88`) | `49.59` | `20.42` | `1.117` | `67.18%` | `47.08%` (`-14.8`) | `a=0.96`; `64x512` `cal64` ceiling |
+| `sb_sym_1000_c4_local` | SharedBasis `C=1` | `49.84%` MLP | `65,536` | `116.17` (`+104.69`) | `179.30` | `131.75` | `3.620` | `32.02%` | `42.70%` (`-19.2`) | KILLED: `V_in` pre-SwiGLU destroys nonlinear gates! |
+| `sb_asym_layer_c4_local` | SharedBasis `C=1` | `49.74%` MLP | `65,536` | `162.09` (`+150.61`) | `236.78` | `179.82` | `3.962` | `27.36%` | `42.11%` (`-19.8`) | KILLED: `-0.004` `cap_in` jumped PPL `+46`! |
 
 ## Key Diagnostic Discoveries
 1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**
