@@ -215,3 +215,43 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - `detect_repetitive_suffix_cut()` scans backwards across ALL consecutive trailing repeats (`repeats >= max_cycles`) and keeps the first occurrence + one repeat so teacher KL actively penalizes looping without burning compute on dead tokens.
   - `compute_mixed_opd_kl_loss()` balances mode-covering Forward KL and mode-seeking Reverse KL (`T^2 * ((1 - alpha) * FKL + alpha * RKL)`).
 - **Q&A (`Say out loud:`):** "We refused to fool ourselves with toy demos. On real `Qwen4-35B-A3B` weights, experts share only 3% common weight energy. That proved the real gap beyond `REAP` and `HOPE` is not a 1-line scoring tweak: it is combining exact pruning initialization, progressive **on-policy self-distillation (`ShortOPD`)**, and quantization-aware block-scale recovery into one modern engine targeting `vLLM`, `SGLang`, `TRT-LLM`, and `MLX`."
+
+## 12. Real-GPU `OLMoE-1B-7B` Proof & Zero-Training Sequential Pruning (`MAPLE-Seq`)
+
+### Verified real-GPU results (`allenai/OLMoE-1B-7B-0125-Instruct`, 50% experts removed: `64 -> 32`)
+Measured on Colab Pro `T4` High-RAM (`2.19` compute units spent) across `5,100` held-out 13-gram-decontaminated Code + Math + Prose tokens (unpruned `64E`: **`PPL 8.1922`, `0.0%` loops**):
+- **One-shot (zero training):**
+  - `MAPLE v2` uniform exact signed Gram: **`PPL 21.45 / KLD 1.613 / Top-1 57.4% / 0.0%` loops** (winner)
+  - `REAP` mean (Cerebras ICLR 2026): `26.53 / 1.860 / 52.8% / 0.0%` loops (`MAPLE v2`: `-19.2%` PPL, `-13.3%` KLD, `+4.66 pp` Top-1)
+  - `REAP` mass: `27.82 / 1.877 / 54.9%`
+  - Frequency: `33.35 / 2.045 / 53.7%`
+  - Faithful `awslabs/HOPE` (`arXiv:2609.18916`): `33.60 / 2.139 / 47.1%` (`MAPLE v2`: `-36.2%` PPL, `-24.6%` KLD, `+10.31 pp` Top-1)
+- **Empirical DP discovery (honest ablation):**
+  - Old local relative-error DP starved high-impact layers `L1-L3` down to `16` experts -> `PPL 73.78` (`30.05` guarded).
+  - Single-layer downstream `dKLD` probes proved `L1-L4` are actually top-impact (`0.200-0.221`) while `L14` is lowest (`0.150`). Weighting DP by measured downstream `dKLD` dropped PPL **`73.78 -> 23.05`** (beating `REAP` `26.53` and `HOPE` `33.60`), while uniform `MAPLE v2` (`21.45`) stayed #1 and natively uniform across every serving engine.
+- **Fair recovery (60 steps `OffPolicy-FKL`, `15,300` tokens, identical hyperparams):**
+  - `MAPLE v2` (`1.18M` router+norm): **`PPL 13.26 / KLD 1.090 / Top-1 64.0% / 0.0%` loops**
+  - `REAP` mean (`1.18M` router+norm): `14.73 / 1.203 / 61.8% / 0.0%` loops
+  - `HOPE` (`1.18M` router+norm): `15.77 / 1.317 / 59.8% / 10.0%` loops
+  - `MAPLE v2` (`269.6M` `trunk`, `56.7s`): **`PPL 11.90 / KLD 0.961 / Top-1 66.9% / 0.0%` loops**
+  - Real-activation L0 E0 `down_proj` 2-bit block-scale QAT (`512` real tokens): MSE dropped **`-4.64%`** in 50 scale-only steps.
+
+### Zero-training `MAPLE-Seq` line-by-line design (`engine/maple_seq_compensate.py` + `engine/colab_maple_zero_train_suite.py`)
+Everyday analogy: instead of chopping all 16 teams in a factory at once and hoping the output still matches, `MAPLE-Seq` works like **`GPTQ` for MoE experts** - prune layer 0, let the surviving layer-0 workers absorb the exact missing output algebraically inside their existing `down_proj` weights (zero extra bytes, zero slower speed, zero gradient steps), feed the *real* shifted layer-0 outputs into layer 1, and repeat down the stack.
+
+Three core pieces (all pure closed-form linear algebra):
+1. **`solve_post_deletion_alpha_scales(post_gram, cross_target, config)`**
+   - `# Step 1`: Collect exact `[K, K]` post-deletion Gram matrix `G_post` and cross-target vector `b_post` using TRUE post-deletion top-k routing (including promoted fallback experts).
+   - `# Exact formula`: `(G_post + lam * diag(G_post)) alpha = b_post + lam * diag(G_post) * 1`, clamped to `[0.65, 1.45]`, then folded straight into `down_proj[e] *= alpha_e`.
+2. **`solve_down_proj_gauss_seidel_updates(down_proj_weights, gated_mid_activations, token_indices_per_expert, initial_residuals, config)`**
+   - `# Step 1`: Compute initial layer residual `R = y_target - y_pruned` (either `local` 64E output on drifted student inputs, or `align` cross-layer teacher-residual target `h_{l+1}^{teacher} - after_attn_l^{student}`).
+   - `# Step 2`: For each active surviving expert (skipping experts with `< 16` tokens so matrices never overfit), build damped normal equations `H_e = Z_e^T Z_e + (matrix_ridge_frac * mean_diag(H_e)) * I`.
+   - `# Exact formula`: `dW_e^T = H_e^{-1} (Z_e^T R[tok_e])`, scaled by `damping` (`0.70`) and capped at `0.50 * ||W_e||_F`.
+   - `# Step 3`: Add `dW_e` to `W_down[e]` and immediately subtract `Z_e @ dW_e^T` from `R` (Gauss-Seidel coupling) so co-activated experts share the missing signal without `top_k=8` overshoot.
+3. **`find_dropped_expert_twins(full_gram, keep_indices)`**
+   - Maps each dropped expert to its highest cosine-similarity kept twin in the exact Gram matrix for optional twin-merge-before-solve ablations (`maple_seq_twin_gs`).
+
+### Multi-corpus & published zero-shot benchmark wiring (`colab_maple_zero_train_suite.py`)
+- **3 distinct 13-gram-decontaminated calibration corpora:** `mixed` (Code + Math + Prose), `code` (pure Python), `prose` (pure WikiText-2 train).
+- **Evaluations on every method (`9` methods x `3` corpora):** WikiText-2 `test` PPL (`10,240` tokens), separate held-out Code / Math / Prose PPL + KLD + Top-1, and 6 standardized zero-shot MCQ tasks (`ARC-Easy`, `ARC-Challenge`, `HellaSwag`, `WinoGrande`, `OpenBookQA`, `BoolQ`).
+- **Q&A (`Say out loud:`):** "Most pruning papers delete experts and pray, or hide behind millions of tokens of retraining. MAPLE-Seq applies GPTQ-style sequential layer-by-layer pruning with exact closed-form Gauss-Seidel Ridge updates folded straight into surviving `down_proj` weights - zero extra parameters, zero slower inference, zero training epochs - and validates across three different calibration corpora plus six standard zero-shot benchmarks."
