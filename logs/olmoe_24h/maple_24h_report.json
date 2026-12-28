@@ -74,6 +74,45 @@
       },
       "avg_mcq": 56.47,
       "eval_sec": 47.7
+    },
+    {
+      "name": "maple_24h_56e_flex_unw",
+      "kept_experts_total": 896,
+      "nnz_pct_of_orig": 43.75,
+      "total_fp16_bytes_pct": 49.22,
+      "build_sec": 748.1,
+      "wt2_1024": 20.6342,
+      "wt2_ppl": 34.1897,
+      "avg_dom_ppl": 14.1774,
+      "avg_dom_kld": 0.7001,
+      "avg_dom_top1": 73.58,
+      "domains": {
+        "code": {
+          "ppl": 3.2252,
+          "kld": 0.2468,
+          "top1_pct": 87.09
+        },
+        "math": {
+          "ppl": 14.3764,
+          "kld": 0.7397,
+          "top1_pct": 77.39
+        },
+        "prose": {
+          "ppl": 24.9307,
+          "kld": 1.1138,
+          "top1_pct": 56.27
+        }
+      },
+      "mcq": {
+        "arc_easy": 63.0,
+        "arc_challenge": 38.5,
+        "hellaswag": 56.0,
+        "winogrande": 64.5,
+        "boolq": 70.0,
+        "openbookqa": 42.0
+      },
+      "avg_mcq": 55.67,
+      "eval_sec": 47.5
     }
   ]
 }

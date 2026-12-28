@@ -118,14 +118,16 @@ def apply_sparsegpt_cholesky_batched(
         else:
             keep_n, group_m = n_m_pattern
             mask_blk = torch.zeros((batch_b, count, out_dim), dtype=torch.bool, device=work_device)
-            n_groups = count // group_m
-            if n_groups > 0:
-                end_g = n_groups * group_m
-                d_sq = torch.clamp(h_diag[:, :end_g].pow(2), min=1e-12).view(batch_b, n_groups, group_m, 1)
-                scores_g = w_blk[:, :end_g, :].pow(2).view(batch_b, n_groups, group_m, out_dim) / d_sq
-                drop_idx = torch.topk(scores_g, k=group_m - keep_n, dim=2, largest=False).indices
-                m_view = mask_blk[:, :end_g, :].view(batch_b, n_groups, group_m, out_dim)
-                m_view.scatter_(2, drop_idx, True)
+            drop_k = group_m - keep_n
+            if drop_k > 0:
+                n_groups = count // group_m
+                if n_groups > 0:
+                    end_g = n_groups * group_m
+                    d_sq = torch.clamp(h_diag[:, :end_g].pow(2), min=1e-12).view(batch_b, n_groups, group_m, 1)
+                    scores_g = w_blk[:, :end_g, :].pow(2).view(batch_b, n_groups, group_m, out_dim) / d_sq
+                    drop_idx = torch.topk(scores_g, k=drop_k, dim=2, largest=False).indices
+                    m_view = mask_blk[:, :end_g, :].view(batch_b, n_groups, group_m, out_dim)
+                    m_view.scatter_(2, drop_idx, True)
 
         h_diag_inv = 1.0 / torch.clamp(h_diag, min=1e-8)
         for j in range(count):
