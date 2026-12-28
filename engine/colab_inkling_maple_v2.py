@@ -85,28 +85,34 @@ def dequantize_single_expert(
 ) -> torch.Tensor:
     """Dequantize ONE expert matrix matching transformers.Inkling2LoopDequantizeExperts exactly.
 
-    Step 1: Slice expert_idx from packed NVFP4 (U8 + F8_E4M3 block-16) or MXFP8 (F8_E4M3 + U8 block-32).
+    Step 1: Slice expert_idx from packed NVFP4 (U8 + F8_E4M3 block-16) or MXFP8 (F8_E4M3 + U8 block-32),
+            staging cleanly to lut.device when the packed layer resides in host RAM (e.g. 15 GB T4 fallback).
     Step 2: Multiply by block scale in BF16 (exact for E2M1*E4M3 dynamic range) when out_dtype==BF16,
             or FP32 when exporting/merging in high precision.
     Step 3: For fused gate_up (w13), deinterleave rows [gate_0, up_0, ...] -> [gate..., up...].
     """
+    compute_device = lut.device
     rows = weight.shape[1]
     use_fast_bf16 = (out_dtype == torch.bfloat16 and lut.dtype == torch.bfloat16)
     work_dtype = torch.bfloat16 if use_fast_bf16 else torch.float32
     work_lut = lut if lut.dtype == work_dtype else lut.to(work_dtype)
-    block_scale = scale[expert_idx].to(work_dtype)
+    block_scale = scale[expert_idx].to(device=compute_device, dtype=work_dtype, non_blocking=True)
     if amax is None:
         # MXFP8: [rows, cols], block_size=32, scale=2**(u8 - 127)
         cols = weight.shape[2]
-        vals = weight[expert_idx].to(work_dtype).view(rows, -1, 32)
-        scale_f = torch.exp2(scale[expert_idx].float() - 127.0).to(work_dtype)
+        w_slice = weight[expert_idx].to(device=compute_device, non_blocking=True)
+        vals = w_slice.to(work_dtype).view(rows, -1, 32)
+        s_raw = scale[expert_idx].to(device=compute_device, dtype=torch.float32, non_blocking=True)
+        scale_f = torch.exp2(s_raw - 127.0).to(work_dtype)
         mat = (vals * scale_f[..., None]).reshape(rows, cols)
     else:
         # NVFP4: [rows, cols//2] U8 -> [rows, cols], block_size=16, scale=F8_E4M3
         cols = weight.shape[2] * 2
-        w_slice = weight[expert_idx]
+        w_slice = weight[expert_idx].to(device=compute_device, non_blocking=True)
         codes = (w_slice if w_slice.dtype == torch.uint8 else w_slice.to(torch.uint8)).long()
-        expert_factor = (amax[expert_idx].float() / denominator.float().squeeze()).to(work_dtype)
+        amax_val = amax[expert_idx].to(device=compute_device, dtype=torch.float32, non_blocking=True)
+        denom_val = denominator.to(device=compute_device, dtype=torch.float32).squeeze()
+        expert_factor = (amax_val / denom_val).to(work_dtype)
         vals = work_lut[codes].view(rows, -1, 16) * (block_scale * expert_factor)[..., None]
         mat = vals.reshape(rows, cols)
 
@@ -177,7 +183,7 @@ class PackedInkling2Experts(nn.Module):
         self.lora_dn_b: Optional[nn.Parameter] = None  # [K, d, r]
 
     def attach_lora(self, kept_ids: List[int], rank: int = 32, alpha: float = 32.0, init_alphas: Optional[List[float]] = None) -> None:
-        device = self.w13_weight.device
+        device = self.lut.device
         self.kept_global_ids = list(kept_ids)
         self.global_to_local = {gid: loc for loc, gid in enumerate(kept_ids)}
         num_kept = len(kept_ids)
@@ -204,21 +210,26 @@ class PackedInkling2Experts(nn.Module):
         self.learnable_alpha = nn.Parameter(alpha_t)
         self.alpha_scales = None
 
-    def compact_to_kept(self, kept_ids: List[int]) -> None:
+    def compact_to_kept(self, kept_ids: List[int], move_to_compute_device: bool = False) -> None:
         """Slice packed NVFP4/MXFP8 buffers in-place to only surviving experts to halve VRAM.
 
         Remaps global expert IDs -> local indices [0..K-1] transparently while updating
         `self.num_experts = K` so router indices sliced to kept_ids match 1:1.
         """
         idx_t = torch.tensor(kept_ids, dtype=torch.long, device=self.w13_weight.device)
-        self.w13_weight = self.w13_weight.index_select(0, idx_t).contiguous()
-        self.w13_scale = self.w13_scale.index_select(0, idx_t).contiguous()
+        target_dev = self.lut.device if move_to_compute_device else self.w13_weight.device
+        self.w13_weight = self.w13_weight.index_select(0, idx_t).to(device=target_dev).contiguous()
+        self.w13_scale = self.w13_scale.index_select(0, idx_t).to(device=target_dev).contiguous()
         if self.w13_amax is not None:
-            self.w13_amax = self.w13_amax.index_select(0, idx_t).contiguous()
-        self.w2_weight = self.w2_weight.index_select(0, idx_t).contiguous()
-        self.w2_scale = self.w2_scale.index_select(0, idx_t).contiguous()
+            self.w13_amax = self.w13_amax.index_select(0, idx_t).to(device=target_dev).contiguous()
+        if self.w13_denom is not None:
+            self.w13_denom = self.w13_denom.to(device=target_dev).contiguous()
+        self.w2_weight = self.w2_weight.index_select(0, idx_t).to(device=target_dev).contiguous()
+        self.w2_scale = self.w2_scale.index_select(0, idx_t).to(device=target_dev).contiguous()
         if self.w2_amax is not None:
-            self.w2_amax = self.w2_amax.index_select(0, idx_t).contiguous()
+            self.w2_amax = self.w2_amax.index_select(0, idx_t).to(device=target_dev).contiguous()
+        if self.w2_denom is not None:
+            self.w2_denom = self.w2_denom.to(device=target_dev).contiguous()
         self.num_experts = len(kept_ids)
         self.kept_global_ids = list(range(len(kept_ids)))
         self.global_to_local = {i: i for i in range(len(kept_ids))}
@@ -565,19 +576,35 @@ def load_packed_inkling2_text_model(model_id: str, device: torch.device = torch.
 
         # Step 3: Swap meta expert placeholders with PackedInkling2Experts BEFORE to_empty()
         # so PyTorch never allocates 50-96 GB of dummy dense expert buffers on GPU!
+        total_vram_gb = torch.cuda.get_device_properties(device).total_memory / (1024 ** 3)
+        cpu_offload_start = 24 if total_vram_gb >= 20.0 else 8
+        if cpu_offload_start < text_cfg.num_hidden_layers:
+            print(
+                f"[loader] Low-VRAM GPU ({total_vram_gb:.1f} GiB): staging packed experts for "
+                f"layers {cpu_offload_start}..{text_cfg.num_hidden_layers - 1} in pinned CPU RAM",
+                flush=True,
+            )
         for li in range(text_cfg.num_hidden_layers):
             prefix = f"model.llm.layers.{li}.mlp.experts"
-            w13_w = sf.get_tensor(f"{prefix}.w13_weight").to(device=device, non_blocking=True)
-            w13_s = sf.get_tensor(f"{prefix}.w13_weight_scale").to(device=device, non_blocking=True)
+            exp_dev = device if li < cpu_offload_start else torch.device("cpu")
+            pin = (exp_dev.type == "cpu")
+            w13_w = sf.get_tensor(f"{prefix}.w13_weight").to(device=exp_dev, non_blocking=(not pin))
+            w13_s = sf.get_tensor(f"{prefix}.w13_weight_scale").to(device=exp_dev, non_blocking=(not pin))
+            if pin:
+                w13_w = w13_w.pin_memory()
+                w13_s = w13_s.pin_memory()
             amax_k = f"{prefix}.w13_weight_amax"
-            w13_a = sf.get_tensor(amax_k).to(device=device) if amax_k in all_keys else None
-            w13_d = sf.get_tensor(f"{prefix}.w13_weight_outer_scale_denominator").to(device=device) if amax_k in all_keys else None
+            w13_a = sf.get_tensor(amax_k).to(device=exp_dev) if amax_k in all_keys else None
+            w13_d = sf.get_tensor(f"{prefix}.w13_weight_outer_scale_denominator").to(device=exp_dev) if amax_k in all_keys else None
 
-            w2_w = sf.get_tensor(f"{prefix}.w2_weight").to(device=device, non_blocking=True)
-            w2_s = sf.get_tensor(f"{prefix}.w2_weight_scale").to(device=device, non_blocking=True)
+            w2_w = sf.get_tensor(f"{prefix}.w2_weight").to(device=exp_dev, non_blocking=(not pin))
+            w2_s = sf.get_tensor(f"{prefix}.w2_weight_scale").to(device=exp_dev, non_blocking=(not pin))
+            if pin:
+                w2_w = w2_w.pin_memory()
+                w2_s = w2_s.pin_memory()
             amax2_k = f"{prefix}.w2_weight_amax"
-            w2_a = sf.get_tensor(amax2_k).to(device=device) if amax2_k in all_keys else None
-            w2_d = sf.get_tensor(f"{prefix}.w2_weight_outer_scale_denominator").to(device=device) if amax2_k in all_keys else None
+            w2_a = sf.get_tensor(amax2_k).to(device=exp_dev) if amax2_k in all_keys else None
+            w2_d = sf.get_tensor(f"{prefix}.w2_weight_outer_scale_denominator").to(device=exp_dev) if amax2_k in all_keys else None
 
             orig_exp = model.model.layers[li].mlp.experts
             packed = PackedInkling2Experts(

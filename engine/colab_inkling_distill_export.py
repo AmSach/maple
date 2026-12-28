@@ -413,13 +413,15 @@ def stage_distill_export(args: argparse.Namespace) -> None:
         print(f"[distill] Loaded teacher cache: {len(t_seqs)} seqs x top-{teacher_cache['top_k']}", flush=True)
 
         # Step 1: Compact GPU buffers in-place from 128E -> KE (halves VRAM: 19G -> ~10.4G on L4!).
-        # Physically slice routers & experts identically so top-k indices stay in [0..K-1].
+        # On 15 GiB T4 fallback, keep layers 18..23 packed on CPU so AdamW FP32 LoRA states stay safely under 12 GiB.
+        total_vram_gb = torch.cuda.get_device_properties(device).total_memory / (1024 ** 3)
+        keep_gpu_limit = text_cfg.num_hidden_layers if total_vram_gb >= 20.0 else 16
         with torch.no_grad():
             for li in range(text_cfg.num_hidden_layers):
                 layer = model.model.layers[li]
                 kept_ids = kept_by_layer[li]
                 exp: PackedInkling2Experts = layer.mlp.experts
-                exp.compact_to_kept(kept_ids)
+                exp.compact_to_kept(kept_ids, move_to_compute_device=(li < keep_gpu_limit))
                 # Physically slice router weights/bias to surviving experts!
                 idx_r = torch.tensor(kept_ids, dtype=torch.long, device=device)
                 r_base = layer.mlp.gate.base_router
