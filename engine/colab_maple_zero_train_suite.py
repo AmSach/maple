@@ -578,11 +578,14 @@ def _compensate_layer_inplace(
                     w_ratio = min(0.25, 0.25 * math.sqrt(diag_g[dropped_idx] / diag_g[twin_orig]) * sim)
                     new_down[loc].add_((old_down[dropped_idx].float() * w_ratio).to(dtype))
 
+        # Free old parameter before assigning shrunk slice so 14.5 GiB T4 never double-allocates 512 MiB!
+        del old_gate_w, old_gate_up, old_down
         layer.mlp.gate.weight = nn.Parameter(new_gate_w)
         layer.mlp.gate.num_experts = num_kept
         layer.mlp.experts.gate_up_proj = nn.Parameter(new_gate_up)
         layer.mlp.experts.down_proj = nn.Parameter(new_down)
         layer.mlp.experts.num_experts = num_kept
+        torch.cuda.empty_cache()
 
         if comp_mode == "none":
             return {"residual_reduction_pct": 0.0}
@@ -667,19 +670,20 @@ def _compensate_layer_inplace(
 
 
 def save_teacher_layers_to_disk(model: nn.Module, cache_dir: Path) -> List[Path]:
-    """Persist unpruned MoE router/expert tensors per layer to SSD so host RAM stays <4 GiB."""
+    """Persist unpruned MoE router/expert tensors per layer to SSD (reuses existing cache)."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     paths: List[Path] = []
     for li, layer in enumerate(model.model.layers):
         layer_path = cache_dir / f"teacher_layer_{li:02d}.pt"
-        torch.save(
-            {
-                "gate_weight": layer.mlp.gate.weight.detach().cpu(),
-                "gate_up_proj": layer.mlp.experts.gate_up_proj.detach().cpu(),
-                "down_proj": layer.mlp.experts.down_proj.detach().cpu(),
-            },
-            layer_path,
-        )
+        if not layer_path.exists():
+            torch.save(
+                {
+                    "gate_weight": layer.mlp.gate.weight.detach().cpu(),
+                    "gate_up_proj": layer.mlp.experts.gate_up_proj.detach().cpu(),
+                    "down_proj": layer.mlp.experts.down_proj.detach().cpu(),
+                },
+                layer_path,
+            )
         paths.append(layer_path)
     return paths
 
@@ -690,16 +694,31 @@ def restore_model_from_disk(
     num_experts_orig: int,
     device: torch.device,
     dtype: torch.dtype,
+    force_reload: bool = True,
 ) -> None:
-    """Restore pruned layers in-place from SSD layer files without spiking host RAM or GPU VRAM."""
+    """Restore pruned layers in-place from SSD without double-allocating 512 MiB GPU tensors."""
     with torch.no_grad():
         for li, layer in enumerate(model.model.layers):
+            cur_e = int(layer.mlp.experts.num_experts)
+            if not force_reload and cur_e == num_experts_orig:
+                continue
             blob = torch.load(teacher_layer_paths[li], map_location="cpu", weights_only=True)
-            layer.mlp.gate.weight = nn.Parameter(blob["gate_weight"].to(device=device, dtype=dtype).contiguous())
-            layer.mlp.gate.num_experts = num_experts_orig
-            layer.mlp.experts.gate_up_proj = nn.Parameter(blob["gate_up_proj"].to(device=device, dtype=dtype).contiguous())
-            layer.mlp.experts.down_proj = nn.Parameter(blob["down_proj"].to(device=device, dtype=dtype).contiguous())
-            layer.mlp.experts.num_experts = num_experts_orig
+            if cur_e == num_experts_orig:
+                # Copy straight into existing storage (zero extra GPU allocation).
+                layer.mlp.gate.weight.data.copy_(blob["gate_weight"].to(device=device, dtype=dtype))
+                layer.mlp.experts.gate_up_proj.data.copy_(blob["gate_up_proj"].to(device=device, dtype=dtype))
+                layer.mlp.experts.down_proj.data.copy_(blob["down_proj"].to(device=device, dtype=dtype))
+            else:
+                # Free pruned parameter storage BEFORE allocating full-size replacement tensor.
+                layer.mlp.gate.weight = nn.Parameter(torch.empty(0, device=device, dtype=dtype))
+                layer.mlp.experts.gate_up_proj = nn.Parameter(torch.empty(0, device=device, dtype=dtype))
+                layer.mlp.experts.down_proj = nn.Parameter(torch.empty(0, device=device, dtype=dtype))
+                torch.cuda.empty_cache()
+                layer.mlp.gate.weight = nn.Parameter(blob["gate_weight"].to(device=device, dtype=dtype).contiguous())
+                layer.mlp.gate.num_experts = num_experts_orig
+                layer.mlp.experts.gate_up_proj = nn.Parameter(blob["gate_up_proj"].to(device=device, dtype=dtype).contiguous())
+                layer.mlp.experts.down_proj = nn.Parameter(blob["down_proj"].to(device=device, dtype=dtype).contiguous())
+                layer.mlp.experts.num_experts = num_experts_orig
             del blob
     gc.collect()
     torch.cuda.empty_cache()
@@ -903,7 +922,9 @@ def main() -> None:
     selected_corpora = [c.strip() for c in args.corpora.split(",") if c.strip()]
     for corpus_name in selected_corpora:
         cal_seqs = corpora[corpus_name]
-        restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
+        restore_model_from_disk(
+            model, teacher_layer_paths, num_experts, device, load_dtype, force_reload=(corpus_name != selected_corpora[0])
+        )
         t_stream_start = time.time()
         teacher_stream = _compute_teacher_stream_cpu(model, cal_seqs, device, load_dtype)
         log_message(f"=== CORPUS {corpus_name} ({len(cal_seqs)} seqs, teacher stream {time.time() - t_stream_start:.1f}s) ===")
