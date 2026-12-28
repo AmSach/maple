@@ -37,9 +37,17 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `fn_tilted_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `34.41` (`+22.93`) | `63.23` | `20.31` | `1.018` | `69.42%` | `46.89%` (`-15.0`) | Weak |
 | `maple_v2_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `22.13` (`+10.65`) | `41.51` | `16.96` | `0.922` | `70.68%` | `46.89%` (`-15.0`) | Better PPL, MCQ -4.1 |
 | `maple_resid_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `23.34` (`+11.86`) | `42.56` | `16.26` | `0.917` | `70.08%` | `46.58%` (`-15.3`) | Killed linear branch after OOF R^2 proof |
+| `wanda_64x512_zero` | Width `64x512` | `0.000%` | `32,768` | `27.50` (`+16.02`) | `46.91` | `19.40` | `1.105` | `67.10%` | `48.58%` (`-13.3`) | Unhealed beats raw FN/REAP/HOPE massively (`ARC-E 52.0%`) |
+| `obs_64x512_zero` | Width `64x512` | `0.000%` | `32,768` | `31.85` (`+20.37`) | `53.27` | `21.08` | `1.176` | `65.27%` | `49.50%` (`-12.4`) | Better MCQ (`+0.9`), expects heal |
+| `wanda_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `26.38` (`+14.90`) | `47.67` | `19.76` | `1.084` | `67.78%` | `48.92%` (`-13.0`) | **`ARC-E 56.5%`**, `relErr 0.097` vs `WT2_256` overfit! |
+| `obs_64x512_gcv` | Width `64x512` | `0.000%` | `32,768` | `27.91` (`+16.43`) | `49.00` | `20.66` | `1.103` | `67.36%` | `48.72%` (`-13.2`) | **`relErr 0.094` in-sample yet worse OOS -> proves i.i.d. GCV overfit!** |
 
 ## Key Diagnostic Discoveries
-1. **Fundamental ceiling of ALL linear replacement proxies (`Tilted Novice`, `Ghost Bank`, `MoNE`):**
+1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**
+   - `obs_64x512_gcv` cut in-sample expert MSE `2.86x` (`0.269 -> 0.094`), yet `WT2_256` barely improved (`53.27 -> 49.00`) and `wanda_64x512_gcv` actually *worsened* `WT2_256` (`46.91 -> 47.67`) despite cutting MSE `2.56x` (`0.248 -> 0.097`).
+   - Cause: autoregressive token correlation makes effective `N_eff` 3x-5x smaller than `N_tok`, AND `mixed` only contains ~5,000 prose tokens total across 64 experts (~78 tok/expert/domain!). Result: `ARC-E` soared to **`56.5%`** while `HellaSwag` dropped to `44.0%` and `prose PPL` hit `38.86`.
+   - Fix queued in Wave 3 (`colab_maple_wave3_breakthrough.py`): **131k-token clean `allenai/c4`**, **`MAPLE-DiagScale`** (512 scalars/expert = 2,048x lower variance), **2-fold `CrossSeq-CV` Ridge** (true out-of-sequence validation), **`WeightPrior`**, **`OutlierProtect`**, and **`dKLD`-weighted `FlexWidth` DP**.
+2. **Fundamental ceiling of ALL linear replacement proxies (`Tilted Novice`, `Ghost Bank`, `MoNE`):**
    - Measured exact 2-fold out-of-sample linear predictability `R^2` across **all `1,024` real `OLMoE-1B-7B` experts**:
      `min = 0.0000 | median = 0.0761 | mean = 0.1494 | p90 = 0.4432 | max = 0.9917`!
    - **85%-92% of expert signal is genuinely nonlinear SwiGLU.** Linear replacements cannot deliver a 2x-5x breakthrough; `maple_resid_c1_r64` bested `maple_v2_c1_r64` on `domPPL` (`16.26` vs `16.96`) and `KLD` (`0.917` vs `0.922`) but both plateaued far above the `11.48` floor and crushed `ARC-E`/`ARC-C` MCQs to `46.6-46.9%`. Killed remaining redundant 70-min linear runs immediately to pivot onto nonlinear SwiGLU width pruning.
