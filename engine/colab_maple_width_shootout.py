@@ -79,8 +79,10 @@ def accumulate_expert_act_grams(
     tok_counts = np.zeros(num_experts, dtype=np.int64)
 
     with torch.no_grad():
-        for x_cpu in moe_inputs_cpu:
-            x = x_cpu.to(device=device, dtype=dtype)
+        # Batch 8 sequences at a time on GPU -> ~8x fewer PCIe copies and faster GEMMs!
+        batch_seqs = 8
+        for start_s in range(0, len(moe_inputs_cpu), batch_seqs):
+            x = torch.cat(list(moe_inputs_cpu[start_s : start_s + batch_seqs]), dim=0).to(device=device, dtype=dtype)
             probs = torch.softmax(F.linear(x.float(), gate_w), dim=-1)
             tw, ti = torch.topk(probs, k=top_k, dim=-1, sorted=False)
             if norm_topk:
@@ -92,7 +94,7 @@ def accumulate_expert_act_grams(
                 gu = F.linear(x[tp], experts.gate_up_proj[eid])
                 g, u = gu.chunk(2, dim=-1)
                 act_gated = (experts.act_fn(g) * u).float() * tw[tp, kp, None]
-                gram_chunk = torch.matmul(act_gated.T, act_gated).double().cpu()
+                gram_chunk = torch.matmul(act_gated.T, act_gated).cpu().double()
                 grams_cpu[eid].add_(gram_chunk)
                 tok_counts[eid] += int(tp.numel())
     return grams_cpu, tok_counts
@@ -514,13 +516,19 @@ def main() -> None:
 
     teacher_layer_paths = save_teacher_layers_to_disk(model, Path(args.teacher_cache_dir))
 
-    report: Dict[str, Any] = {
-        "model_id": args.model_id,
-        "target_width": target_width,
-        "orig_mlp_params": orig_mlp_params,
-        "baseline": baseline_metrics,
-        "results": [],
-    }
+    if report_path.exists():
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        done_names = {r["name"] for r in report.get("results", [])}
+        log_message(f"Resuming {report_path} with {len(done_names)} completed rows: {sorted(done_names)}")
+    else:
+        report = {
+            "model_id": args.model_id,
+            "target_width": target_width,
+            "orig_mlp_params": orig_mlp_params,
+            "baseline": baseline_metrics,
+            "results": [],
+        }
+        done_names = set()
 
     # Wave 1: 64 calibration sequences (16,384 tokens) - apples-to-apples with prior runs.
     cal64 = build_calibration_corpora(tokenizer, eval_suite["forbidden_13grams"], num_seqs=64, seq_len=256)["mixed"]
@@ -534,6 +542,8 @@ def main() -> None:
         {"name": "obs_64x512_gcv_seq_alpha", "mode": "uniform", "method": "obs_gcv", "sequential": True, "alpha": True},
     ]
     for spec in specs_64:
+        if spec["name"] in done_names:
+            continue
         entry = run_width_spec(
             model, tokenizer, eval_suite, teacher_dom_lp, teacher_layer_paths, cal64,
             num_experts, orig_width, target_width, top_k, orig_mlp_params, spec, gc64, device, load_dtype, "cal64"
@@ -557,6 +567,8 @@ def main() -> None:
         {"name": "obs_flex_global_gcv_256", "mode": "flex_global", "method": "obs_gcv", "sequential": False},
     ]
     for spec in specs_256:
+        if spec["name"] in done_names:
+            continue
         entry = run_width_spec(
             model, tokenizer, eval_suite, teacher_dom_lp, teacher_layer_paths, cal256,
             num_experts, orig_width, target_width, top_k, orig_mlp_params, spec, gc256, device, load_dtype, "cal256"

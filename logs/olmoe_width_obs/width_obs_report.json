@@ -1,0 +1,84 @@
+{
+  "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
+  "target_width": 512,
+  "orig_mlp_params": 6442450944,
+  "baseline": {
+    "wt2_ppl": 17.1797,
+    "avg_dom_ppl": 9.6393,
+    "avg_dom_kld": 0.0,
+    "avg_dom_top1": 100.0,
+    "domains": {
+      "code": {
+        "ppl": 2.8038,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "math": {
+        "ppl": 12.4744,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "prose": {
+        "ppl": 13.6398,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      }
+    },
+    "mcq": {
+      "arc_easy": 66.5,
+      "arc_challenge": 44.5,
+      "hellaswag": 69.33,
+      "winogrande": 67.0,
+      "boolq": 76.0,
+      "openbookqa": 48.0
+    },
+    "avg_mcq": 61.89,
+    "eval_sec": 117.0,
+    "wt2_1024": 11.4821
+  },
+  "results": [
+    {
+      "name": "wanda_64x512_zero",
+      "cal_tag": "cal64",
+      "active_neurons_total": 524288,
+      "mlp_pct_of_orig": 50.0,
+      "mean_layer_rel_err": 0.248,
+      "mean_alpha": 1.0,
+      "width_summary": {},
+      "eval_batches": "8/32",
+      "build_sec": 407.9,
+      "wt2_1024": 27.5028,
+      "wt2_ppl": 46.9116,
+      "avg_dom_ppl": 19.4012,
+      "avg_dom_kld": 1.1046,
+      "avg_dom_top1": 67.1,
+      "domains": {
+        "code": {
+          "ppl": 4.3637,
+          "kld": 0.6447,
+          "top1_pct": 78.69
+        },
+        "math": {
+          "ppl": 15.6909,
+          "kld": 1.0498,
+          "top1_pct": 73.3
+        },
+        "prose": {
+          "ppl": 38.149,
+          "kld": 1.6194,
+          "top1_pct": 49.31
+        }
+      },
+      "mcq": {
+        "arc_easy": 52.0,
+        "arc_challenge": 32.0,
+        "hellaswag": 48.0,
+        "winogrande": 56.0,
+        "boolq": 69.0,
+        "openbookqa": 34.5
+      },
+      "avg_mcq": 48.58,
+      "eval_sec": 31.8
+    }
+  ]
+}

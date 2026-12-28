@@ -703,7 +703,12 @@ def restore_model_from_disk(
             if not force_reload and cur_e == num_experts_orig:
                 continue
             blob = torch.load(teacher_layer_paths[li], map_location="cpu", weights_only=True)
-            if cur_e == num_experts_orig:
+            same_shape = (
+                tuple(layer.mlp.gate.weight.shape) == tuple(blob["gate_weight"].shape)
+                and tuple(layer.mlp.experts.gate_up_proj.shape) == tuple(blob["gate_up_proj"].shape)
+                and tuple(layer.mlp.experts.down_proj.shape) == tuple(blob["down_proj"].shape)
+            )
+            if same_shape:
                 # Copy straight into existing storage (zero extra GPU allocation).
                 layer.mlp.gate.weight.data.copy_(blob["gate_weight"].to(device=device, dtype=dtype))
                 layer.mlp.experts.gate_up_proj.data.copy_(blob["gate_up_proj"].to(device=device, dtype=dtype))
