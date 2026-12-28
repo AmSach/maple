@@ -1,0 +1,197 @@
+{
+  "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
+  "load_dtype": "torch.float16",
+  "gpu_vram_gb": 14.56,
+  "model_weights_gb": 12.89,
+  "trainable_mode": "router+norm",
+  "baseline": {
+    "n_seqs": 20,
+    "n_toks": 5100,
+    "mean_nll": 2.10318,
+    "ppl": 8.1922,
+    "mean_kld": 0.0,
+    "top1_pct": 100.0
+  },
+  "one_shot": {
+    "freq": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.50693,
+      "ppl": 33.3456,
+      "mean_kld": 2.0453,
+      "top1_pct": 53.706
+    },
+    "reap_mean": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.27834,
+      "ppl": 26.5317,
+      "mean_kld": 1.86021,
+      "top1_pct": 52.765
+    },
+    "reap_mass": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.32574,
+      "ppl": 27.8196,
+      "mean_kld": 1.87666,
+      "top1_pct": 54.863
+    },
+    "maple_v2_gram": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.06552,
+      "ppl": 21.4455,
+      "mean_kld": 1.61328,
+      "top1_pct": 57.431
+    },
+    "hope_unsigned_slsqp": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.51449,
+      "ppl": 33.5986,
+      "mean_kld": 2.13926,
+      "top1_pct": 47.118
+    },
+    "maple_v3_dp_raw": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 4.3011,
+      "ppl": 73.7812,
+      "mean_kld": 2.99776,
+      "top1_pct": 40.51
+    },
+    "maple_v3_dp_guarded": {
+      "n_seqs": 20,
+      "n_toks": 5100,
+      "mean_nll": 3.4029,
+      "ppl": 30.0512,
+      "mean_kld": 1.98475,
+      "top1_pct": 51.824
+    }
+  },
+  "recovery": {
+    "offpolicy_fkl": {
+      "best_metrics": {
+        "n_seqs": 20,
+        "n_toks": 5100,
+        "mean_nll": 2.58525,
+        "ppl": 13.2665,
+        "mean_kld": 1.08484,
+        "top1_pct": 64.059
+      },
+      "avg_loop_tokens_saved_pct": 0.0,
+      "skipped_empty_rollouts": 0,
+      "skipped_nonfinite_steps": 0,
+      "total_trained_tokens": 15300,
+      "elapsed_seconds": 51.84,
+      "trainable_params_m": 1.18,
+      "exact_full_vocab_teacher": true,
+      "teacher_swapped_via_ram": true
+    },
+    "oneshot_shortopd": {
+      "best_metrics": {
+        "n_seqs": 20,
+        "n_toks": 5100,
+        "mean_nll": 2.81369,
+        "ppl": 16.6713,
+        "mean_kld": 1.30119,
+        "top1_pct": 61.216
+      },
+      "avg_loop_tokens_saved_pct": 0.0,
+      "skipped_empty_rollouts": 0,
+      "skipped_nonfinite_steps": 0,
+      "total_trained_tokens": 2805,
+      "elapsed_seconds": 158.51,
+      "trainable_params_m": 1.18,
+      "exact_full_vocab_teacher": true,
+      "teacher_swapped_via_ram": true
+    },
+    "maple_v4_progressive_shortopd": {
+      "stage1_25pct": {
+        "best_metrics": {
+          "n_seqs": 20,
+          "n_toks": 5100,
+          "mean_nll": 2.29377,
+          "ppl": 9.9122,
+          "mean_kld": 0.47559,
+          "top1_pct": 78.078
+        },
+        "avg_loop_tokens_saved_pct": 0.0,
+        "skipped_empty_rollouts": 0,
+        "skipped_nonfinite_steps": 0,
+        "total_trained_tokens": 1399,
+        "elapsed_seconds": 85.3,
+        "trainable_params_m": 1.71,
+        "exact_full_vocab_teacher": true,
+        "teacher_swapped_via_ram": true
+      },
+      "stage2_50pct": {
+        "best_metrics": {
+          "n_seqs": 20,
+          "n_toks": 5100,
+          "mean_nll": 2.799,
+          "ppl": 16.4283,
+          "mean_kld": 1.30564,
+          "top1_pct": 61.353
+        },
+        "avg_loop_tokens_saved_pct": 0.0,
+        "skipped_empty_rollouts": 0,
+        "skipped_nonfinite_steps": 0,
+        "total_trained_tokens": 2811,
+        "elapsed_seconds": 160.58,
+        "trainable_params_m": 1.18,
+        "exact_full_vocab_teacher": true,
+        "teacher_swapped_via_ram": true
+      }
+    }
+  },
+  "dp_per_layer_k": {
+    "maple_v3_dp_raw": [
+      48,
+      16,
+      16,
+      16,
+      20,
+      40,
+      40,
+      44,
+      24,
+      16,
+      20,
+      36,
+      48,
+      48,
+      44,
+      36
+    ],
+    "maple_v3_dp_guarded": [
+      40,
+      24,
+      24,
+      24,
+      24,
+      40,
+      36,
+      40,
+      24,
+      24,
+      24,
+      32,
+      40,
+      40,
+      40,
+      36
+    ]
+  },
+  "recovery_init_map": "maple_v2_gram",
+  "block_scale_qat_real_2bit": {
+    "initial_mse": 2.443741868773941e-05,
+    "final_mse": 2.3304379283217713e-05,
+    "mse_reduction_pct": 4.636493808939635,
+    "mean_abs_log_scale_delta": 0.023385044187307358,
+    "layer_idx": 0,
+    "expert_idx": 0,
+    "real_activation_tokens": 512
+  }
+}
