@@ -1,6 +1,6 @@
-# MAPLE v2 First-Principles Engineering Guide
+# MAPLE First-Principles Technical Guide
 
-Beginner-proof walkthrough of **MAPLE v2** (Gram-matrix Schur-complement / Optimal Brain Damage expert pruning + joint Forward-KL LoRA recovery + prune-first mixed-precision GGUF quantization), how it fixes every flaw in legacy MAPLE v1, and why it beats `REAP`, `LA-REAP`, and frequency pruning across every layer and sparsity target on `thinkingmachines/Inkling-2-Mini`.
+End-to-end engineering walkthrough of **MAPLE v2-v4** and **MAPLE-Seq** (Gram-matrix Schur-complement / Optimal Brain Damage expert pruning, closed-form sequential compensation, optional Forward-KL / ShortOPD recovery, and prune-first mixed-precision quantization), documenting exact formulas, module wiring, verified benchmarks, and design decisions.
 
 ---
 
@@ -139,7 +139,7 @@ Layer-wise streaming profiler for `Qwen4-35B-A3B` (`113.65 GB` BF16 -> `~1.65 GB
 
 ---
 
-## 6. Run Commands, Edit Cookbook & `Say out loud:` Q&A Scripts
+## 6. Run Commands, Edit Cookbook & Technical FAQ
 
 ### Local unit tests (fast CPU check, ~5s)
 ```powershell
@@ -152,13 +152,13 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
 - Adjust LoRA capacity / steps: pass `--lora-rank 16 --steps 80 --grad-accum 4` in `colab_inkling_distill_export.py`.
 - Inspect `llama-quantize` bit allocations: edit `tensor_type_args_for_recipe()` in `colab_inkling_export_gguf.py`.
 
-### Q&A Defense (`Say out loud:` scripts)
+### Technical FAQ
 - **Q: Why does MAPLE v2 beat REAP even before any distillation?**
-  - *Say out loud:* "REAP grades every expert alone by its average activation norm, so it wastes precious slots on loud experts that say the exact same thing. MAPLE v2 builds an exact FP64 Gram matrix of gated expert outputs across all loop passes and deletes experts using Schur-complement Optimal Brain Damage, keeping complementary specialists and cutting held-out KL divergence by 44.5% vs mean REAP and 14.2% vs LA-REAP hybrid on Inkling-2-Mini at 50% sparsity - winning all 24 of 24 layers before a single gradient step."
-- **Q: Why did the earlier published models score badly on user reviews?**
-  - *Say out loud:* "Two bugs compounded: our legacy profiler ran on a 12.7 KB calibration file with minimum 1 call per expert, and we sliced weights after quantization instead of pruning in BF16 first. Fixing just the calibration density dropped 64-expert WikiText-2 PPL from 37.39 to 11.92 and raised GSM8K from 13-22% to 76.7-90.0%. MAPLE v2 goes much further by optimizing exact joint output error, healing with Forward-KL LoRA, and re-running imatrix after pruning."
+  - REAP grades each expert independently by its average activation norm, which keeps redundant high-norm experts over complementary specialists. MAPLE v2 builds an exact FP64 Gram matrix of gated expert outputs across all loop passes and removes experts using Schur-complement Optimal Brain Damage, cutting held-out KL divergence by 44.5% vs mean REAP and 14.2% vs LA-REAP hybrid on Inkling-2-Mini at 50% sparsity (winning 24/24 layers before any gradient updates).
+- **Q: Why did the earlier published models score lower on user evaluations?**
+  - Two bugs compounded: the legacy profiler used a 12.7 KB calibration file with minimum 1 call per expert, and weights were sliced after quantization rather than pruning in BF16 first. Fixing calibration density alone dropped 64-expert WikiText-2 PPL from 37.39 to 11.92 and raised GSM8K from 13-22% to 76.7-90.0%. MAPLE v2 adds exact joint output error optimization, Forward-KL LoRA recovery, and post-pruning imatrix calibration.
 - **Q: Why not use static Ridge scaling without training?**
-  - *Say out loud:* "We tested it honestly instead of assuming. Static Ridge scales lower single-layer Gram error from 0.1442 to 0.1421, but end-to-end top-8 router renormalization already boosts surviving scale, nudging unhealed KL from 0.2042 to 0.2081. So we keep Ridge OBD for subset selection and initialize per-expert multipliers at 1.0 to optimize jointly under end-to-end Forward KL."
+  - Static Ridge scales reduce single-layer Gram error from 0.1442 to 0.1421, but end-to-end top-8 router renormalization already boosts surviving scale, nudging unhealed KL from 0.2042 to 0.2081. Ridge OBD is therefore used for subset selection, while per-expert multipliers start at 1.0 for joint optimization under end-to-end Forward KL.
 
 ## 7. Universal MAPLE v2 CLI & L2-Anchored Differentiable Block-Scale QAT
 - **Why this matters (general software moat, not a tiny niche):** Competitors like `LA-REAP` only score experts heuristically, and `LA-Quant v2.0` only tunes quantization scales without better pruning. Combining all three inside ONE installable engine (`pyproject.toml` + `engine/maple_v2_cli.py`) makes MAPLE v2 competitive on every MoE family and every VRAM tier (5 GB, 8 GB, 12 GB, 24 GB+).
@@ -169,7 +169,7 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - `python engine/maple_v2_cli.py compare --stats logs/maple_v2_inkling/inkling_stats.npz --k-values 64,80,96`
   - `python engine/maple_v2_cli.py solve --stats logs/maple_v2_inkling/inkling_stats.npz --target-k 64 --method maple_v2_ridge --out-map out_k64.json`
   - `python engine/maple_v2_cli.py verify-map --map out_k64.json --expected-k 64 --num-experts 128`
-- **Q&A (`Say out loud:`):** "Instead of building one-off scripts for a small niche, MAPLE v2 is a single engine combining exact output-Gram pruning, Forward-KL LoRA/router recovery, and L2-anchored differentiable block-scale quantization. That works on any MoE architecture and any GPU size tier."
+- **Design summary:** MAPLE v2 unifies exact output-Gram pruning, Forward-KL LoRA/router recovery, and L2-anchored differentiable block-scale quantization in one installable engine across MoE architectures and GPU memory tiers.
 
 ## 8. MAPLE v3 Research Upgrades (Non-Uniform Exact DP + Zero-Cost Expert Absorption)
 - **Honest literature position (2026):** `HOPE` (`arXiv:2609.18916`) showed REAP ignores off-diagonal expert cooperation; our `MAPLE v2` Gram solver already captures full FP64 off-diagonal terms. Two bigger gaps remained: uniform layer budgets (`EvoESAP`, `OMP-MoE`) and uncompensated router-substitution drift (`MoRA`).
@@ -193,7 +193,7 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - **Fisher/KL-metric Gram matrix:** `s = sqrt(max(F, 0))`, `G_F[e, j] = sum_t <s * v_{t,e}, s * v_{t,j}>`, aligning pruning directly to final next-token KL curvature instead of raw L2.
   - **Quant-noise-aware robust selector:** `delta_J(j) = (G[j, j] + 2 * sum_{d in D} G[j, d]) - noise_weight * q_err[j]`, dropping fragile outlier experts first at ultra-low bit-widths when a smooth peer covers their direction.
 - **CLI command:** `python engine/maple_v2_cli.py joint-alloc --stats <stats.npz> --budget-gb 3.82 --params-per-expert 7962624 --out-json joint_plan.json`
-- **Q&A (`Say out loud:`):** "Other papers optimize how many experts to keep OR how many bits to use separately. MAPLE v4 solves both together inside one exact dynamic-programming knapsack, weighted by downstream KL sensitivity and per-expert quantization noise."
+- **Design summary:** Rather than optimizing expert count `k_l` or bit-width `b_l` in isolation, MAPLE v4 solves both jointly inside one exact dynamic-programming knapsack weighted by downstream KL sensitivity and per-expert quantization noise.
 
 ## 10. Verified Source Audit of `awslabs/HOPE`, `EvoESAP`, `REAP` & Modern Engines (`vLLM` / `SGLang` / `TRT-LLM` / `MLX`)
 - **What reading the actual upstream GitHub code revealed (`engine/maple_baselines_hope.py`):**
@@ -214,7 +214,7 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - Any one-shot pruning tweak (`REAP` vs `HOPE` vs `RG+2opt`) only shifts layer-local error by ~0.1-1%. Real 50% reasoning recovery requires fixing **autoregressive exposure bias** (the student seeing its own errors and falling into loops).
   - `detect_repetitive_suffix_cut()` scans backwards across ALL consecutive trailing repeats (`repeats >= max_cycles`) and keeps the first occurrence + one repeat so teacher KL actively penalizes looping without burning compute on dead tokens.
   - `compute_mixed_opd_kl_loss()` balances mode-covering Forward KL and mode-seeking Reverse KL (`T^2 * ((1 - alpha) * FKL + alpha * RKL)`).
-- **Q&A (`Say out loud:`):** "We refused to fool ourselves with toy demos. On real `Qwen4-35B-A3B` weights, experts share only 3% common weight energy. That proved the real gap beyond `REAP` and `HOPE` is not a 1-line scoring tweak: it is combining exact pruning initialization, progressive **on-policy self-distillation (`ShortOPD`)**, and quantization-aware block-scale recovery into one modern engine targeting `vLLM`, `SGLang`, `TRT-LLM`, and `MLX`."
+- **Design summary:** Real `Qwen4-35B-A3B` weights share only 3.13%-3.17% common energy across experts, confirming that naive shared-base SVD does not substitute for exact pruning initialization, progressive on-policy self-distillation (`ShortOPD`), and quantization-aware block-scale recovery across `vLLM`, `SGLang`, `TRT-LLM`, and `MLX`.
 
 ## 12. Real-GPU `OLMoE-1B-7B` Proof & Zero-Training Sequential Pruning (`MAPLE-Seq`)
 
@@ -254,4 +254,4 @@ Three core pieces (all pure closed-form linear algebra):
 ### Multi-corpus & published zero-shot benchmark wiring (`colab_maple_zero_train_suite.py`)
 - **3 distinct 13-gram-decontaminated calibration corpora:** `mixed` (Code + Math + Prose), `code` (pure Python), `prose` (pure WikiText-2 train).
 - **Evaluations on every method (`9` methods x `3` corpora):** WikiText-2 `test` PPL (`10,240` tokens), separate held-out Code / Math / Prose PPL + KLD + Top-1, and 6 standardized zero-shot MCQ tasks (`ARC-Easy`, `ARC-Challenge`, `HellaSwag`, `WinoGrande`, `OpenBookQA`, `BoolQ`).
-- **Q&A (`Say out loud:`):** "Most pruning papers delete experts and pray, or hide behind millions of tokens of retraining. MAPLE-Seq applies GPTQ-style sequential layer-by-layer pruning with exact closed-form Gauss-Seidel Ridge updates folded straight into surviving `down_proj` weights - zero extra parameters, zero slower inference, zero training epochs - and validates across three different calibration corpora plus six standard zero-shot benchmarks."
+- **Design summary:** MAPLE-Seq applies GPTQ-style sequential layer-by-layer pruning with exact closed-form Gauss-Seidel Ridge updates folded directly into surviving `down_proj` weights (zero extra parameters, zero runtime overhead, zero training epochs), validated across three separate calibration corpora and six zero-shot MCQ benchmarks.
