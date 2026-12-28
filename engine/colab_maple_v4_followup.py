@@ -111,7 +111,7 @@ def optimize_empirical_sensitivity_dp(
         raw_map: Dict[int, Tuple[float, List[int]]] = {}
         for k_val in ks:
             sol = solve_layer_pruning(st, target_experts=k_val, method="maple_v2_gram", normalize_passes=False)
-            raw_map[k_val] = (max(sol.rel_error, 1e-8), sol.keep_indices)
+            raw_map[k_val] = (max(sol.relative_error_raw, 1e-8), sol.keep_indices)
         ref_err = raw_map[avg_target_k][0]
         weight = max(layer_d_kld[li], 1e-5)
         curves.append({k_val: (weight * (err / ref_err), keep) for k_val, (err, keep) in raw_map.items()})
