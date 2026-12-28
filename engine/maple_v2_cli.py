@@ -18,6 +18,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from maple_v2_solver import load_layer_stats_npz, solve_layer_pruning
+from maple_v3_allocator import optimize_nonuniform_allocation
 
 SUPPORTED_METHODS = (
     "freq",
@@ -147,6 +148,32 @@ def cmd_verify_map(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_allocate(args: argparse.Namespace) -> int:
+    stats_list = load_layer_stats_npz(args.stats)
+    res = optimize_nonuniform_allocation(
+        stats_list=stats_list,
+        avg_target_k=args.avg_k,
+        k_min=args.k_min,
+        k_max=args.k_max,
+        step=args.step,
+        method=args.method,
+        use_pass_count_weighting=not args.equal_layer_weights,
+        normalize_passes=not args.no_pass_norm,
+        ridge_lambda=args.ridge_lambda,
+    )
+    out_map = Path(args.out_map)
+    out_map.parent.mkdir(parents=True, exist_ok=True)
+    out_map.write_text(json.dumps({str(k): v for k, v in sorted(res.keep_maps.items())}, indent=2), encoding="utf-8")
+    budgets = [res.layer_budgets[i] for i in sorted(res.layer_budgets)]
+    print(
+        f"[maple-v3 allocate] method={res.method} avg_k={args.avg_k} total={res.total_budget} "
+        f"uniform_err={res.uniform_weighted_error:.5f} -> nonunif_err={res.nonuniform_weighted_error:.5f} "
+        f"(drop={res.error_reduction_pct:.1f}%) min={min(budgets)} max={max(budgets)} -> {out_map}"
+    )
+    print(f"  per-layer budgets: {budgets}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="maple-v2", description="MAPLE v2 universal MoE pruning and recovery CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -179,6 +206,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--expected-k", type=int, required=True)
     p_ver.add_argument("--num-experts", type=int, required=True)
     p_ver.set_defaults(func=cmd_verify_map)
+
+    p_alloc = sub.add_parser("allocate", help="MAPLE v3 exact DP non-uniform cross-layer expert budget allocator")
+    p_alloc.add_argument("--stats", required=True)
+    p_alloc.add_argument("--avg-k", type=int, required=True)
+    p_alloc.add_argument("--k-min", type=int, default=32)
+    p_alloc.add_argument("--k-max", type=int, default=112)
+    p_alloc.add_argument("--step", type=int, default=8)
+    p_alloc.add_argument("--method", choices=SUPPORTED_METHODS, default="maple_v2_gram")
+    p_alloc.add_argument("--ridge-lambda", type=float, default=1e-3)
+    p_alloc.add_argument("--equal-layer-weights", action="store_true")
+    p_alloc.add_argument("--no-pass-norm", action="store_true")
+    p_alloc.add_argument("--out-map", required=True)
+    p_alloc.set_defaults(func=cmd_allocate)
 
     return parser
 

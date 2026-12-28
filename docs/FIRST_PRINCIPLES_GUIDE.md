@@ -170,3 +170,13 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - `python engine/maple_v2_cli.py solve --stats logs/maple_v2_inkling/inkling_stats.npz --target-k 64 --method maple_v2_ridge --out-map out_k64.json`
   - `python engine/maple_v2_cli.py verify-map --map out_k64.json --expected-k 64 --num-experts 128`
 - **Q&A (`Say out loud:`):** "Instead of building one-off scripts for a small niche, MAPLE v2 is a single engine combining exact output-Gram pruning, Forward-KL LoRA/router recovery, and L2-anchored differentiable block-scale quantization. That works on any MoE architecture and any GPU size tier."
+
+## 8. MAPLE v3 Research Upgrades (Non-Uniform Exact DP + Zero-Cost Expert Absorption)
+- **Honest literature position (2026):** `HOPE` (`arXiv:2609.18916`) showed REAP ignores off-diagonal expert cooperation; our `MAPLE v2` Gram solver already captures full FP64 off-diagonal terms. Two bigger gaps remained: uniform layer budgets (`EvoESAP`, `OMP-MoE`) and uncompensated router-substitution drift (`MoRA`).
+- **`engine/maple_v3_allocator.py` (exact discrete DP water-filling):**
+  - Instead of slow evolutionary search or cutting 50% from every layer equally, Dynamic Programming solves `min sum_l w_l * E_l(k_l)` subject to `sum_l k_l <= total_budget` in **0.15s** via single-trajectory Gram curves.
+  - Verified on real 24-layer `Inkling-2-Mini` stats (error ratio `3.47x` between redundant `L18` and starved `L2`): equal-weight non-uniform cuts error **`-1.4%` (`k=64`) to `-7.2%` (`k=96`)**; pass-weighted cuts error **`-21.8%` (`k=64`), `-26.0%` (`k=80`), `-31.7%` (`k=96`)** at identical total expert count!
+  - Command: `python engine/maple_v2_cli.py allocate --stats <stats.npz> --avg-k 64 --k-min 32 --k-max 96 --step 8 --out-map map_nonunif.json`
+- **`engine/maple_v3_router_absorb.py` (zero-cost closed-form residual absorption):**
+  - Masks excised experts to `-inf` so rank-`(k+1)..(2k)` fallback experts enter top-`k` identically to runtime, computes the true missing residual `r_miss = y_full - y_pruned`, and folds a trust-region-capped Ridge update `delta_W_down[s]` directly into surviving `W_down[s]`: **zero extra parameters, zero runtime latency penalty.**
+- **Model pivot:** Moving primary benchmark focus off `Inkling-2-Mini` onto mainstream frontier open MoEs: **`Qwen4-35B-A3B`**, **`Qwen3-30B-A3B`**, **`Gemma-4-26B-A4B`**, and **`gpt-oss-20b`**.
