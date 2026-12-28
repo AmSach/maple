@@ -28,7 +28,7 @@ Both pruned primary shards (`-00001-of-00002.gguf`) share the identical **11.52 
 
 > **Quality Audit & Upgrade Note (2026-12-28):**
 > - The new **`160exp TechAgent UD-IQ2_XXS`** checkpoint (`7.87 GB` + shared `11.52 GB` `-00002` PLE shard, evaluated with `effort=low, budget=512, --cache-ram 0 -ctxcp 0`) lifts `HumanEval@30` to **`96.67%`**, `GSM8K@30` to **`93.33%`**, `MMLU-Pro(70)` to **`68.57%`**, and **`TechAgent@20` to `95.0%` (`19/20`)** (vs `70%` low / `75%` off on `128exp`).
-> - HF shard upload for `Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf` is pending `hf auth login` (`-00002` is already byte-identical to `Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf` on HF).
+> - **HF shard 1 is now live:** `Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf` (`7.87 GB`), winning expert map, eval logs, and decontamination report are published on [`AmSach/Qwen4-35B-A3B-MAPLE-GGUF`](https://huggingface.co/AmSach/Qwen4-35B-A3B-MAPLE-GGUF) (`-00002` is byte-identical to `Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf` already in that repo; hardlink it locally).
 > - Note on `effort=off`: partial `k'=160` `off` eval scored `WT2 PPL 8.25`, `Tool/JSON 4/4`, `MMLU(57) 77.19%`, `ARC-C(30) 73.33%`, and `MMLU-Pro(50) 46.0%` before server restart; keep `effort=low` enabled for reasoning benchmarks.
 
 ### Key Scientific Takeaways
