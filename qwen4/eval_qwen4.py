@@ -17,10 +17,18 @@ and --ncmoe N for >5 GB models on 6 GB GPUs.
 """
 
 import argparse
+import ctypes
 import json
 import math
 import multiprocessing
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "4")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+try:
+    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)
+except Exception:
+    pass
 import re
 import subprocess
 import sys
@@ -28,6 +36,12 @@ import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
+
+sys.path.insert(0, r"E:\maple\engine")
+from laptop_kernel_tuning import apply_zen4_process_tuning
+from live_stream import emit_banner, emit_ranking_snapshot, log_grade_and_rank, stream_chat_completion
+
+_LIVE_HINT = os.path.basename(next((sys.argv[i + 1] for i, a in enumerate(sys.argv) if a == "--out-json" and i + 1 < len(sys.argv)), "Qwen4-35B-A3B")).replace(".json", "")
 from typing import Any
 
 import numpy as np
@@ -36,9 +50,9 @@ import pyarrow.parquet as pq
 sys.path.insert(0, r"E:\maple\paper")
 from gpu_mutex import gpu_lock
 
-BIN_DIR = r"D:\tools\llama-cpp-b13004"
+BIN_DIR = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89"
 OLD_DATA_DIR = r"C:\Users\amans\.gemini\antigravity\brain\6a0067ca-8615-42cc-948d-72d2d8f5f3dc\scratch\eval_data"
-NEW_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+NEW_DATA_DIR = r"E:\qwen4_maple\data"
 
 
 def llama_env() -> dict[str, str]:
@@ -161,6 +175,9 @@ def run_llama_bench(model_path: str, ngl: int, ncmoe: int, reps: int, ple_path: 
         "-fa", "on",
         "-lzm", "on",
         "-t", "6",
+        "-C", "0x555",
+        "--prio", "2",
+        "--poll", "50",
         "-p", "512",
         "-n", "128",
         "-o", "json",
@@ -185,6 +202,9 @@ def run_wikitext2_ppl(model_path: str, ngl: int, ncmoe: int, chunks: int, ple_pa
         "-ngl", str(ngl),
         "-fa", "on",
         "-t", "6",
+        "-C", "0x555",
+        "--prio", "2",
+        "--poll", "50",
         "--chunks", str(chunks),
     ] + ple_flags(ple_path)
     if ncmoe > 0:
@@ -223,9 +243,15 @@ def start_llama_server(
         "-fa", "on",
         "-ctk", "q8_0",
         "-ctv", "q8_0",
+        "-b", "512",
         "-ub", "256",
         "-np", "1",
-        "-t", "4",
+        "-t", "6",
+        "-bs",
+        "--poll", "50",
+        "--prio", "2",
+        "--cache-ram", "0",
+        "-ctxcp", "0",
         "--jinja",
     ]
     if reasoning_effort == "off":
@@ -246,6 +272,7 @@ def start_llama_server(
 
     lf = open(log_path, "w", encoding="utf-8", errors="replace")
     proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=llama_env())
+    apply_zen4_process_tuning(proc, is_hybrid_ncmoe=(ncmoe > 0))
     deadline = time.time() + 180.0
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -275,6 +302,8 @@ def chat_complete(
     seed: int = 42,
     timeout: float = 180.0,
     tools: list[dict[str, Any]] | None = None,
+    suite: str = "Qwen4Eval",
+    item_id: str = "",
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "messages": messages,
@@ -285,30 +314,11 @@ def chat_complete(
         "min_p": min_p,
         "presence_penalty": presence_penalty,
         "seed": seed,
-        "stream": False,
+        "stream": True,
     }
     if tools:
         payload["tools"] = tools
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    t0 = time.time()
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            res = json.loads(r.read().decode("utf-8"))
-    except Exception as e:
-        return {"content": "", "reasoning": "", "tool_calls": [], "elapsed_s": round(time.time() - t0, 3), "error": str(e)}
-    msg = res["choices"][0]["message"]
-    return {
-        "content": msg.get("content") or "",
-        "reasoning": msg.get("reasoning_content") or "",
-        "tool_calls": msg.get("tool_calls") or [],
-        "elapsed_s": round(time.time() - t0, 3),
-        "completion_tokens": (res.get("usage") or {}).get("completion_tokens", 0),
-    }
+    return stream_chat_completion(port, payload, timeout=timeout, suite=suite, item_id=item_id, model_hint=_LIVE_HINT)
 
 
 def exec_with_timeout(code: str, timeout_s: float = 5.0) -> bool:
@@ -336,7 +346,7 @@ def eval_humaneval(port: int, limit: int, max_tokens: int, flush_cb=None) -> dic
     items, passed = [], 0
     for idx, row in enumerate(rows):
         pr = f"Complete the following Python function cleanly inside a ```python code block without extra prose.\n\n{row['prompt']}"
-        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens)
+        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens, suite="HumanEval", item_id=f"{idx+1}/{len(rows)} {row['task_id']}")
         txt = out["content"] or out["reasoning"]
         blocks = re.findall(r"```(?:python)?\s*([\s\S]*?)```", txt)
         if blocks:
@@ -353,10 +363,12 @@ def eval_humaneval(port: int, limit: int, max_tokens: int, flush_cb=None) -> dic
         if ok:
             passed += 1
         items.append({"task_id": row["task_id"], "ok": ok, "elapsed_s": out["elapsed_s"]})
+        log_grade_and_rank("HumanEval", f"{idx+1}/{len(rows)} {row['task_id']}", ok, out["elapsed_s"], out.get("completion_tokens", 0), passed, idx + 1, model_hint=_LIVE_HINT)
         if (idx + 1) % 20 == 0 or idx + 1 == len(rows):
             print(f"  [HumanEval] {idx+1}/{len(rows)}: pass@1={passed/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
                 flush_cb({"n": len(items), "passed": passed, "pass_at_1_pct": round(passed / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items})
+    emit_ranking_snapshot(f"Leaderboard after HumanEval ({_LIVE_HINT})")
     return {"n": len(items), "passed": passed, "pass_at_1_pct": round(passed / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
@@ -391,16 +403,18 @@ def eval_gsm8k(port: int, limit: int, max_tokens: int, flush_cb=None) -> dict[st
     for idx, row in enumerate(rows):
         gold = extract_number(row["answer"])
         pr = f"Solve this math problem step by step and end with '#### <number>'.\n\n{row['question']}"
-        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens)
+        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens, suite="GSM8K", item_id=f"{idx+1}/{len(rows)}")
         pred = extract_number(out["content"] or out["reasoning"])
         ok = pred is not None and gold is not None and abs(pred - gold) < 1e-4
         if ok:
             correct += 1
         items.append({"idx": idx, "ok": ok, "elapsed_s": out["elapsed_s"]})
+        log_grade_and_rank("GSM8K", f"{idx+1}/{len(rows)}", ok, out["elapsed_s"], out.get("completion_tokens", 0), correct, idx + 1, model_hint=_LIVE_HINT, note=f"pred={pred} gold={gold}")
         if (idx + 1) % 20 == 0 or idx + 1 == len(rows):
             print(f"  [GSM8K] {idx+1}/{len(rows)}: acc={correct/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
                 flush_cb({"n": len(items), "correct": correct, "acc_pct": round(correct / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items})
+    emit_ranking_snapshot(f"Leaderboard after GSM8K ({_LIVE_HINT})")
     return {"n": len(items), "correct": correct, "acc_pct": round(correct / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
@@ -439,7 +453,7 @@ def eval_mcq_stratified(port: int, parquet_path: str, group_col: str, per_group:
                 gold_letter = ak
         opt_str = "\n".join(f"{letters[i]}) {opts[i]}" for i in range(len(opts)))
         pr = f"Choose the single best option ({', '.join(letters[:len(opts)])}). End your response with 'Final Answer: <LETTER>'.\n\nQuestion: {q}\n{opt_str}"
-        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens)
+        out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens, suite=label_prefix, item_id=f"{idx+1}/{len(selected)}")
         txt = (out["content"] or out["reasoning"]).strip()
         m = re.findall(r"Final Answer:\s*([A-J])\b", txt, re.I)
         if not m:
@@ -449,10 +463,12 @@ def eval_mcq_stratified(port: int, parquet_path: str, group_col: str, per_group:
         if ok:
             correct += 1
         items.append({"idx": idx, "group": r.get(group_col, "all"), "ok": ok, "pred": pred, "gold": gold_letter, "elapsed_s": out["elapsed_s"]})
+        log_grade_and_rank(label_prefix, f"{idx+1}/{len(selected)}", ok, out["elapsed_s"], out.get("completion_tokens", 0), correct, idx + 1, model_hint=_LIVE_HINT, note=f"pred={pred} gold={gold_letter}")
         if (idx + 1) % 25 == 0 or idx + 1 == len(selected):
             print(f"  [{label_prefix}] {idx+1}/{len(selected)}: acc={correct/(idx+1)*100:.1f}%", flush=True)
             if flush_cb:
                 flush_cb({"n": len(items), "correct": correct, "acc_pct": round(correct / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items})
+    emit_ranking_snapshot(f"Leaderboard after {label_prefix} ({_LIVE_HINT})")
     return {"n": len(items), "correct": correct, "acc_pct": round(correct / len(items) * 100.0, 2), "ci95": bootstrap_ci([float(x["ok"]) for x in items]), "items": items}
 
 
@@ -467,7 +483,7 @@ def eval_mgsm(port: int, per_lang: int, max_tokens: int, flush_cb=None) -> dict[
         for idx, (q, a_str) in enumerate(sub):
             gold = float(a_str.replace(",", "").strip())
             pr = f"Solve this math problem step by step and end with '#### <number>'.\n\n{q}"
-            out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens)
+            out = chat_complete(port, [{"role": "user", "content": pr}], max_tokens=max_tokens, suite=f"MGSM-{lg}", item_id=f"{idx+1}/{len(sub)}")
             pred = extract_number(out["content"] or out["reasoning"])
             ok = pred is not None and abs(pred - gold) < 1e-4
             if ok:
@@ -515,8 +531,8 @@ def eval_tool_probe(port: int) -> dict[str, Any]:
     ]
     passed = 0
     items = []
-    for c in cases:
-        out = chat_complete(port, [{"role": "user", "content": c["prompt"]}], max_tokens=256, tools=c.get("tools"))
+    for idx_c, c in enumerate(cases, 1):
+        out = chat_complete(port, [{"role": "user", "content": c["prompt"]}], max_tokens=256, tools=c.get("tools"), suite="ToolProbe", item_id=f"{idx_c}/{len(cases)} {c['id']}")
         ok = False
         if c.get("tools"):
             tcs = out.get("tool_calls") or []
@@ -599,6 +615,7 @@ def main():
             proc = start_llama_server(args.model, args.port, args.ctx, args.ngl, args.ncmoe, args.reasoning_effort, args.ple, args.out_json + ".server.log", args.reasoning_budget)
             try:
                 for s in server_suites:
+                    emit_banner(f"QWEN4 SUITE {s.upper()} | {_LIVE_HINT}")
                     print(f"[*] Running suite: {s}", flush=True)
                     if s == "humaneval":
                         results["metrics"]["humaneval"] = eval_humaneval(args.port, args.limit_he, args.max_tokens, lambda d: (results["metrics"].__setitem__("humaneval", d), _flush()))

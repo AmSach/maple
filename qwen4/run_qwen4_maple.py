@@ -31,12 +31,12 @@ from fast_download import download_file
 from maple_profile_qwen4 import build_qwen4_map
 from maple_slice_qwen4 import slice_qwen4_gguf
 
-BIN_DIR = r"D:\tools\llama-cpp-b13004"
+BIN_DIR = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89"
 SRC_DIR = r"D:\models\qwen4_source"
 MOD_DIR = r"D:\models\qwen4_maple"
-PROJ_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_DIR = os.path.join(PROJ_DIR, "logs")
-CORPUS_PATH = os.path.join(PROJ_DIR, "calibration_corpus_qwen4_general.txt")
+PROJ_DIR = r"E:\qwen4_maple"
+LOG_DIR = r"E:\qwen4_maple\logs"
+CORPUS_PATH = r"E:\qwen4_maple\calibration_corpus_qwen4_general.txt"
 WT_TEST = r"C:\Users\amans\.gemini\antigravity\brain\6a0067ca-8615-42cc-948d-72d2d8f5f3dc\scratch\eval_data\wikitext2_raw_test.txt"
 
 
@@ -100,6 +100,9 @@ def run_ppl(model_path: str, ple_path: str | None, ncmoe: int, chunks: int = 20)
         "-ngl", "99",
         "-fa", "on",
         "-t", "6",
+        "-C", "0x555",
+        "--prio", "2",
+        "--poll", "50",
         "--chunks", str(chunks),
         "--lazy-mode", "on",
         "-ot", "per_layer_token_embd=CPU",

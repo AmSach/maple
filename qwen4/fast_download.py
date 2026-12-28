@@ -3,10 +3,21 @@ Fast multi-threaded HTTP Range downloader with resume and verification.
 """
 import argparse
 import os
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
+
+_ORIG_GETADDRINFO = socket.getaddrinfo
+
+
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    """Prefer IPv4 endpoints so broken IPv6 routes do not stall TLS handshakes."""
+    return _ORIG_GETADDRINFO(host, port, socket.AF_INET, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_getaddrinfo
 
 
 def download_file(url: str, output_path: str, chunk_mb: int = 4, workers: int = 6):
@@ -98,32 +109,67 @@ def download_file(url: str, output_path: str, chunk_mb: int = 4, workers: int = 
         def _fetch(ci):
             idx, start, end = ci
             expected = end - start + 1
-            for att in range(48):
+            buf = bytearray()
+            for att in range(256):
+                resp = None
                 try:
                     cur_url = url_box[0]
-                    resp = dl_sess.get(cur_url, headers={"Range": f"bytes={start}-{end}", "User-Agent": "Mozilla/5.0"}, timeout=45)
+                    req_start = start + len(buf)
+                    if req_start > end:
+                        break
+                    t_last_byte = time.monotonic()
+                    resp = requests.get(
+                        cur_url,
+                        headers={
+                            "Range": f"bytes={req_start}-{end}",
+                            "User-Agent": "Mozilla/5.0",
+                            "Connection": "close",
+                        },
+                        timeout=(15, 35),
+                        stream=True,
+                    )
                     if resp.status_code in (401, 403):
                         _refresh_url()
                         raise RuntimeError(f"HTTP {resp.status_code} (refreshed CDN URL)")
                     if resp.status_code not in (200, 206):
                         raise RuntimeError(f"HTTP {resp.status_code}")
-                    data = resp.content
-                    if len(data) != expected:
-                        raise RuntimeError(f"Short chunk {len(data)} != {expected}")
-                    with file_lock:
-                        with open(temp_path, "r+b") as f:
-                            f.seek(start)
-                            f.write(data)
-                    with state_lock:
-                        with open(state_file, "a", encoding="utf-8") as f:
-                            f.write(f"{idx}\n")
-                    return expected
+                    if resp.status_code == 200 and req_start != start:
+                        buf.clear()
+                    for piece in resp.iter_content(chunk_size=64 * 1024):
+                        now_m = time.monotonic()
+                        if piece:
+                            buf.extend(piece)
+                            t_last_byte = now_m
+                        elif now_m - t_last_byte > 35.0:
+                            raise TimeoutError(f"Chunk {idx} idle-stalled >35s")
+                    if len(buf) >= expected:
+                        break
+                    raise RuntimeError(f"Partial chunk {len(buf)}/{expected} (resuming)")
                 except Exception as e:
-                    if att == 47:
-                        raise RuntimeError(f"Chunk {idx} failed: {e}") from e
-                    if att % 8 == 7:
+                    if att % 4 == 0:
+                        print(f"  [retry chunk={idx} att={att} got={len(buf)}/{expected}] {type(e).__name__}: {str(e)[:80]}", flush=True)
+                    if att == 255:
+                        raise RuntimeError(f"Chunk {idx} failed after {len(buf)}/{expected} B: {e}") from e
+                    if att % 2 == 1 or "401" in str(e) or "403" in str(e):
                         _refresh_url()
-                    time.sleep(min(25.0, 1.5 * (att + 1)))
+                    time.sleep(min(10.0, 1.0 * (att % 5 + 1)))
+                finally:
+                    if resp is not None:
+                        try:
+                            resp.close()
+                        except Exception:
+                            pass
+            data = bytes(buf[:expected])
+            if len(data) != expected:
+                raise RuntimeError(f"Short chunk {len(data)} != {expected}")
+            with file_lock:
+                with open(temp_path, "r+b") as f:
+                    f.seek(start)
+                    f.write(data)
+            with state_lock:
+                with open(state_file, "a", encoding="utf-8") as f:
+                    f.write(f"{idx}\n")
+            return expected
 
         with ThreadPoolExecutor(max_workers=workers) as ex:
             futs = [ex.submit(_fetch, c) for c in rem]

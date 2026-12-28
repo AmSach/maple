@@ -17,18 +17,21 @@ import urllib.request
 import gguf
 import psutil
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, r"E:\maple\engine")
+from laptop_kernel_tuning import apply_zen4_process_tuning
+from live_stream import emit_banner, emit_info, emit_ranking_snapshot, C_CYAN, C_GREEN, C_YELLOW
+sys.path.insert(0, r"E:\qwen4_maple")
 from eval_qwen4 import ensure_split2_hardlink, ple_flags, probe_vram_and_ncmoe
 from maple_profile_qwen4 import build_qwen4_map, parse_beta
 from maple_slice_qwen4 import slice_qwen4_gguf
 from run_qwen4_maple import patch_split_tensors_count, run_ppl
 
-BIN_DIR = r"D:\tools\llama-cpp-b13004"
+BIN_DIR = r"E:\llama-cpp-sm89\build_sm89\bin_custom_sm89"
 LOCK_PATH = r"C:\Users\amans\.gemini\antigravity\brain\6a0067ca-8615-42cc-948d-72d2d8f5f3dc\scratch\gpu.lock"
 SRC_DIR = r"D:\models\qwen4_source"
 MOD_DIR = r"D:\models\qwen4_maple"
-PROJ_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_DIR = os.path.join(PROJ_DIR, "logs")
+PROJ_DIR = r"E:\qwen4_maple"
+LOG_DIR = r"E:\qwen4_maple\logs"
 EVAL_TA = r"E:\maple\engine\eval_tech_agent.py"
 PLE_PATH = os.path.join(MOD_DIR, "Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf")
 CORPUS = os.path.join(PROJ_DIR, "calibration_corpus_qwen4_tech_agent_8gb.txt")
@@ -110,7 +113,7 @@ def find_min_ncmoe_safe(model_path: str, ple_path: str, ctx: int, candidates: li
         )
         all_off = "41/41" in res.get("offload", "") or "/" in res.get("offload", "")
         print(f"  [Probe nc={nc} ctx={ctx}] ok={res['ok']} est={res['cuda_total_est_mib']} MiB offload={res['offload']}", flush=True)
-        if res["ok"] and res["cuda_total_est_mib"] < 4750.0 and all_off:
+        if res["ok"] and res["cuda_total_est_mib"] < 4060.0 and all_off:
             return nc
     return candidates[-1]
 
@@ -133,7 +136,10 @@ def collect_tech_agent_imatrix(src_path: str, im_path: str, src_ncmoe: int, chun
         "-c", "512",
         "-b", "512",
         "-ub", "512",
-        "-t", "4",
+        "-t", "6",
+        "-C", "0x555",
+        "--prio", "2",
+        "--poll", "50",
         "--no-ppl",
         "--chunks", str(chunks),
         "--parse-special",
@@ -157,7 +163,7 @@ def run_tech_agent_eval(model_path: str, ncmoe: int, effort: str, out_json: str,
         os.path.join(BIN_DIR, "llama-server.exe"),
         "-m", model_path, "--host", "127.0.0.1", "--port", str(port),
         "-c", "8192", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
-        "-ub", "256", "-np", "1", "-t", "4", "--jinja",
+        "-b", "512", "-ub", "256", "-np", "1", "-t", "6", "-bs", "--poll", "50", "--prio", "2", "--cache-ram", "0", "-ctxcp", "0", "--jinja",
         "-ncmoe", str(ncmoe),
     ] + ple_flags(PLE_PATH)
     if effort == "off":
@@ -170,6 +176,7 @@ def run_tech_agent_eval(model_path: str, ncmoe: int, effort: str, out_json: str,
 
     lf = open(out_json + ".server.log", "w", encoding="utf-8")
     proc = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=llama_env())
+    apply_zen4_process_tuning(proc, is_hybrid_ncmoe=(ncmoe > 0))
     try:
         t0 = time.time()
         while time.time() - t0 < 240:
@@ -230,11 +237,14 @@ def main():
     print(f"[*] Acquiring gpu.lock for {q} k={k_target}...", flush=True)
     acquire_gpu_lock(f"qwen4_ta_{q}")
     try:
+        emit_banner(f"QWEN4-35B-A3B SUB-8GB PARETO START | {q} ({k_target}/256 exp, effort={args.effort})")
         src_nc = find_min_ncmoe_safe(src_path, PLE_PATH, ctx=512, candidates=[24, 28, 32, 34, 36, 38, 40])
+        emit_info("IMATRIX", f"Collecting Qwen4 {q} {args.chunks}-chunk Pure-English TechAgent imatrix (ncmoe={src_nc})...", C_YELLOW)
         collect_tech_agent_imatrix(
             src_path, im_path, src_nc, args.chunks,
             os.path.join(LOG_DIR, f"qwen4_{q}_tech_agent_imatrix.log"),
         )
+        emit_info("IMATRIX", f"Completed Qwen4 {q} imatrix ({os.path.getsize(im_path):,} B)", C_GREEN)
 
         betas = [("b033", "1/3"), ("b050", "0.5"), ("b100", "1.0")]
         maps = {}
@@ -248,6 +258,7 @@ def main():
         bake_rows = {}
 
         for tag, bstr in betas:
+            emit_banner(f"BAKEOFF QWEN4 {q} {k_target}exp ({tag}, beta={bstr}, effort={args.effort})")
             if os.path.exists(cand_path):
                 os.remove(cand_path)
             sz = slice_qwen4_gguf(
@@ -270,9 +281,11 @@ def main():
             ensure_split2_hardlink(cand_path, PLE_PATH)
             patch_split_tensors_count(cand_path[:-len("-00001-of-00002.gguf")] + "-00002-of-00002.gguf", split_total_tensors)
             if best_ncmoe is None:
-                best_ncmoe = find_min_ncmoe_safe(cand_path, PLE_PATH, ctx=8192, candidates=[16, 18, 20, 22, 24, 26, 28, 30, 32])
+                best_ncmoe = find_min_ncmoe_safe(cand_path, PLE_PATH, ctx=8192, candidates=[16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 40])
 
+            emit_info("SLICE", f"Built Qwen4 {q} {k_target}exp {tag} ({sz/1e9:.4f} GB, ncmoe={best_ncmoe}); running WT2 PPL(20ch)...", C_CYAN)
             ppl20, se20 = run_ppl(cand_path, PLE_PATH, ncmoe=best_ncmoe, chunks=20)
+            emit_info("PPL", f"Qwen4 {q} {k_target}exp {tag}: WT2 PPL(20ch) = {ppl20:.2f} +/- {se20:.2f}", C_GREEN)
             dev_json = os.path.join(LOG_DIR, f"bakeoff_q4_ta_{q}_k{k_target}_{tag}.json")
             subprocess.run([
                 sys.executable, os.path.join(PROJ_DIR, "eval_qwen4.py"),
@@ -310,6 +323,8 @@ def main():
         summary = {"quant": q, "k_target": k_target, "ncmoe": best_ncmoe, "effort": args.effort, "winner": best_tag, "candidates": bake_rows}
         open(os.path.join(LOG_DIR, f"qwen4_ta_bakeoff_{q}.json"), "w", encoding="utf-8").write(json.dumps(summary, indent=2))
         print(f"[+] {q} Winner: {best_tag} ({bake_rows[best_tag]})", flush=True)
+        emit_banner(f"QWEN4 {q} WINNER: {best_tag} | score={bake_rows[best_tag]['composite_score']}")
+        emit_ranking_snapshot(f"Leaderboard after Qwen4 {q} Bakeoff")
 
         final_gguf = os.path.join(MOD_DIR, f"Qwen4-35B-A3B-MAPLE-{k_target}exp-TechAgent-{q}-00001-of-00002.gguf")
         if os.path.exists(final_gguf):

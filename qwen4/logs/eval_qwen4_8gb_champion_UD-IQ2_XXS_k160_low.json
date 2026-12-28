@@ -1,0 +1,1800 @@
+{
+  "model": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf",
+  "size_bytes": 7866514624,
+  "ple": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+  "config": {
+    "model": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf",
+    "out_json": "E:\\qwen4_maple\\logs\\eval_qwen4_8gb_champion_UD-IQ2_XXS_k160_low.json",
+    "ple": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+    "port": 8099,
+    "ctx": 8192,
+    "ngl": 99,
+    "ncmoe": 28,
+    "reasoning_effort": "low",
+    "reasoning_budget": 512,
+    "max_tokens": 1536,
+    "suites": "vram,bench,wikitext2_ppl,tool_probe,mmlu,arc_c,mmlu_pro,humaneval,gsm8k",
+    "ppl_chunks": 20,
+    "bench_reps": 5,
+    "limit_he": 30,
+    "limit_gsm": 30,
+    "mmlu_per_subj": 1,
+    "mmlupro_per_cat": 5,
+    "arc_limit": 30,
+    "mgsm_per_lang": 20,
+    "merge_existing": false
+  },
+  "metrics": {
+    "vram_probe": {
+      "rc": 0,
+      "ncmoe": 28,
+      "ctx": 8192,
+      "offload": "offloaded 41/41 layers to GPU",
+      "cuda_model_mib": 3553.81,
+      "cuda_kv_mib": 106.25,
+      "cuda_compute_mib": 259.95,
+      "cuda_total_est_mib": 3920.01,
+      "cpu_buffer_mib": 14924.38,
+      "ok": true
+    },
+    "llama_bench": [
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf",
+        "model_type": "qwen4exp 35B.A3B IQ2_XXS - 2.0625 bpw",
+        "model_size": 19375768064,
+        "model_n_params": 43430605952,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 28,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "per_layer_token_embd=CPU",
+        "load_mode": "auto",
+        "lazy_mode": "on",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 512,
+        "n_gen": 0,
+        "n_depth": 0,
+        "test_time": "2026-12-22T03:44:10Z",
+        "avg_ns": 1064420360,
+        "stddev_ns": 91701803,
+        "avg_ts": 483.816766,
+        "stddev_ts": 40.720116,
+        "samples_ns": [
+          1183751300,
+          1137027600,
+          1032026700,
+          997850800,
+          971445400
+        ],
+        "samples_ts": [
+          432.523,
+          450.297,
+          496.111,
+          513.103,
+          527.05
+        ]
+      },
+      {
+        "build_commit": "ee3a819",
+        "build_number": 1,
+        "cpu_info": "AMD Ryzen 7 7445HS w/ Radeon 740M Graphics     ",
+        "gpu_info": "NVIDIA GeForce RTX 4050 Laptop GPU",
+        "backends": "CUDA",
+        "model_filename": "D:\\models\\qwen4_maple\\Qwen4-35B-A3B-MAPLE-160exp-TechAgent-UD-IQ2_XXS-00001-of-00002.gguf",
+        "model_type": "qwen4exp 35B.A3B IQ2_XXS - 2.0625 bpw",
+        "model_size": 19375768064,
+        "model_n_params": 43430605952,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 6,
+        "cpu_mask": "0x555",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "f16",
+        "type_v": "f16",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 28,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "per_layer_token_embd=CPU",
+        "load_mode": "auto",
+        "lazy_mode": "on",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 128,
+        "n_depth": 0,
+        "test_time": "2026-12-22T03:44:19Z",
+        "avg_ns": 15758341960,
+        "stddev_ns": 4267610242,
+        "avg_ts": 8.239101,
+        "stddev_ts": 1.103442,
+        "samples_ns": [
+          16801210600,
+          13066061500,
+          14692507200,
+          18591011300,
+          15640919200
+        ],
+        "samples_ts": [
+          7.6185,
+          9.79637,
+          8.71192,
+          6.88505,
+          8.18366
+        ]
+      }
+    ],
+    "wikitext2_ppl": {
+      "ppl": 8.2489,
+      "ppl_se": 0.29717,
+      "chunks": 20,
+      "rc": 0,
+      "tail": "S = 890 | USE_GRAPHS = 1 | FA_QUANTS = f16-f16,q8_0-q8_0,q4_0-q4_0,q8_0-q4_0,bf16-bf16 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | \n0.04.962.263 I perplexity: tokenizing the input ..\n0.05.135.352 I perplexity: tokenization took 173.078 ms\n0.05.137.967 I perplexity: calculating perplexity over 20 chunks, n_ctx=512, batch_size=2048, n_seq=4\n0.11.965.072 I perplexity: 6.83 seconds per pass - ETA 0.31.105.650 I Final estimate: PPL = 8.2489 +/- 0.29717\n"
+    },
+    "tool_probe": {
+      "n": 4,
+      "passed": 4,
+      "acc_pct": 100.0,
+      "items": [
+        {
+          "id": "weather_tool",
+          "ok": true
+        },
+        {
+          "id": "sql_query_tool",
+          "ok": true
+        },
+        {
+          "id": "stock_quote_tool",
+          "ok": true
+        },
+        {
+          "id": "json_extract",
+          "ok": true
+        }
+      ]
+    },
+    "mmlu": {
+      "n": 57,
+      "correct": 44,
+      "acc_pct": 77.19,
+      "ci95": [
+        66.67,
+        87.72
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "group": "abstract_algebra",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 61.277
+        },
+        {
+          "idx": 1,
+          "group": "anatomy",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 22.789
+        },
+        {
+          "idx": 2,
+          "group": "astronomy",
+          "ok": false,
+          "pred": "B",
+          "gold": "A",
+          "elapsed_s": 44.998
+        },
+        {
+          "idx": 3,
+          "group": "business_ethics",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 31.899
+        },
+        {
+          "idx": 4,
+          "group": "clinical_knowledge",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 44.804
+        },
+        {
+          "idx": 5,
+          "group": "college_biology",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 12.223
+        },
+        {
+          "idx": 6,
+          "group": "college_chemistry",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 7.648
+        },
+        {
+          "idx": 7,
+          "group": "college_computer_science",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 9.3
+        },
+        {
+          "idx": 8,
+          "group": "college_mathematics",
+          "ok": false,
+          "pred": "",
+          "gold": "B",
+          "elapsed_s": 65.211
+        },
+        {
+          "idx": 9,
+          "group": "college_medicine",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 15.269
+        },
+        {
+          "idx": 10,
+          "group": "college_physics",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 10.838
+        },
+        {
+          "idx": 11,
+          "group": "computer_security",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 16.021
+        },
+        {
+          "idx": 12,
+          "group": "conceptual_physics",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 6.616
+        },
+        {
+          "idx": 13,
+          "group": "econometrics",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 9.688
+        },
+        {
+          "idx": 14,
+          "group": "electrical_engineering",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 10.045
+        },
+        {
+          "idx": 15,
+          "group": "elementary_mathematics",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 4.965
+        },
+        {
+          "idx": 16,
+          "group": "formal_logic",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 37.348
+        },
+        {
+          "idx": 17,
+          "group": "global_facts",
+          "ok": false,
+          "pred": "",
+          "gold": "C",
+          "elapsed_s": 47.545
+        },
+        {
+          "idx": 18,
+          "group": "high_school_biology",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 7.093
+        },
+        {
+          "idx": 19,
+          "group": "high_school_chemistry",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 17.199
+        },
+        {
+          "idx": 20,
+          "group": "high_school_computer_science",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 6.697
+        },
+        {
+          "idx": 21,
+          "group": "high_school_european_history",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 4.272
+        },
+        {
+          "idx": 22,
+          "group": "high_school_geography",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 27.621
+        },
+        {
+          "idx": 23,
+          "group": "high_school_government_and_politics",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 9.862
+        },
+        {
+          "idx": 24,
+          "group": "high_school_macroeconomics",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 10.033
+        },
+        {
+          "idx": 25,
+          "group": "high_school_mathematics",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 24.067
+        },
+        {
+          "idx": 26,
+          "group": "high_school_microeconomics",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 25.075
+        },
+        {
+          "idx": 27,
+          "group": "high_school_physics",
+          "ok": false,
+          "pred": "A",
+          "gold": "B",
+          "elapsed_s": 47.051
+        },
+        {
+          "idx": 28,
+          "group": "high_school_psychology",
+          "ok": false,
+          "pred": "I",
+          "gold": "A",
+          "elapsed_s": 56.526
+        },
+        {
+          "idx": 29,
+          "group": "high_school_statistics",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 37.962
+        },
+        {
+          "idx": 30,
+          "group": "high_school_us_history",
+          "ok": false,
+          "pred": "C",
+          "gold": "D",
+          "elapsed_s": 17.408
+        },
+        {
+          "idx": 31,
+          "group": "high_school_world_history",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 10.468
+        },
+        {
+          "idx": 32,
+          "group": "human_aging",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 14.433
+        },
+        {
+          "idx": 33,
+          "group": "human_sexuality",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 7.925
+        },
+        {
+          "idx": 34,
+          "group": "international_law",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 21.518
+        },
+        {
+          "idx": 35,
+          "group": "jurisprudence",
+          "ok": false,
+          "pred": "A",
+          "gold": "D",
+          "elapsed_s": 50.546
+        },
+        {
+          "idx": 36,
+          "group": "logical_fallacies",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 8.076
+        },
+        {
+          "idx": 37,
+          "group": "machine_learning",
+          "ok": false,
+          "pred": "B",
+          "gold": "D",
+          "elapsed_s": 24.025
+        },
+        {
+          "idx": 38,
+          "group": "management",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 8.29
+        },
+        {
+          "idx": 39,
+          "group": "marketing",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 5.406
+        },
+        {
+          "idx": 40,
+          "group": "medical_genetics",
+          "ok": false,
+          "pred": "D",
+          "gold": "B",
+          "elapsed_s": 12.048
+        },
+        {
+          "idx": 41,
+          "group": "miscellaneous",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 5.14
+        },
+        {
+          "idx": 42,
+          "group": "moral_disputes",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 19.324
+        },
+        {
+          "idx": 43,
+          "group": "moral_scenarios",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 6.546
+        },
+        {
+          "idx": 44,
+          "group": "nutrition",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 59.594
+        },
+        {
+          "idx": 45,
+          "group": "philosophy",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 6.939
+        },
+        {
+          "idx": 46,
+          "group": "prehistory",
+          "ok": false,
+          "pred": "B",
+          "gold": "D",
+          "elapsed_s": 11.374
+        },
+        {
+          "idx": 47,
+          "group": "professional_accounting",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 19.47
+        },
+        {
+          "idx": 48,
+          "group": "professional_law",
+          "ok": false,
+          "pred": "B",
+          "gold": "C",
+          "elapsed_s": 27.297
+        },
+        {
+          "idx": 49,
+          "group": "professional_medicine",
+          "ok": false,
+          "pred": "I",
+          "gold": "C",
+          "elapsed_s": 53.571
+        },
+        {
+          "idx": 50,
+          "group": "professional_psychology",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 7.956
+        },
+        {
+          "idx": 51,
+          "group": "public_relations",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 7.948
+        },
+        {
+          "idx": 52,
+          "group": "security_studies",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 23.275
+        },
+        {
+          "idx": 53,
+          "group": "sociology",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 8.317
+        },
+        {
+          "idx": 54,
+          "group": "us_foreign_policy",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 7.993
+        },
+        {
+          "idx": 55,
+          "group": "virology",
+          "ok": false,
+          "pred": "I",
+          "gold": "A",
+          "elapsed_s": 63.602
+        },
+        {
+          "idx": 56,
+          "group": "world_religions",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 17.685
+        }
+      ]
+    },
+    "arc_c": {
+      "n": 30,
+      "correct": 22,
+      "acc_pct": 73.33,
+      "ci95": [
+        56.67,
+        86.67
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 4.666
+        },
+        {
+          "idx": 1,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 4.105
+        },
+        {
+          "idx": 2,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 13.996
+        },
+        {
+          "idx": 3,
+          "group": "all",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 4.615
+        },
+        {
+          "idx": 4,
+          "group": "all",
+          "ok": false,
+          "pred": "",
+          "gold": "D",
+          "elapsed_s": 58.676
+        },
+        {
+          "idx": 5,
+          "group": "all",
+          "ok": false,
+          "pred": "D",
+          "gold": "B",
+          "elapsed_s": 9.098
+        },
+        {
+          "idx": 6,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 5.689
+        },
+        {
+          "idx": 7,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 4.574
+        },
+        {
+          "idx": 8,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 4.578
+        },
+        {
+          "idx": 9,
+          "group": "all",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 18.056
+        },
+        {
+          "idx": 10,
+          "group": "all",
+          "ok": false,
+          "pred": "A",
+          "gold": "B",
+          "elapsed_s": 49.051
+        },
+        {
+          "idx": 11,
+          "group": "all",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 50.863
+        },
+        {
+          "idx": 12,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 3.687
+        },
+        {
+          "idx": 13,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 21.969
+        },
+        {
+          "idx": 14,
+          "group": "all",
+          "ok": false,
+          "pred": "",
+          "gold": "C",
+          "elapsed_s": 60.324
+        },
+        {
+          "idx": 15,
+          "group": "all",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 4.25
+        },
+        {
+          "idx": 16,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 4.379
+        },
+        {
+          "idx": 17,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 4.889
+        },
+        {
+          "idx": 18,
+          "group": "all",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 7.212
+        },
+        {
+          "idx": 19,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 7.267
+        },
+        {
+          "idx": 20,
+          "group": "all",
+          "ok": false,
+          "pred": "D",
+          "gold": "B",
+          "elapsed_s": 9.56
+        },
+        {
+          "idx": 21,
+          "group": "all",
+          "ok": false,
+          "pred": "D",
+          "gold": "B",
+          "elapsed_s": 54.938
+        },
+        {
+          "idx": 22,
+          "group": "all",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 6.184
+        },
+        {
+          "idx": 23,
+          "group": "all",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 12.354
+        },
+        {
+          "idx": 24,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 6.276
+        },
+        {
+          "idx": 25,
+          "group": "all",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 16.253
+        },
+        {
+          "idx": 26,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 10.206
+        },
+        {
+          "idx": 27,
+          "group": "all",
+          "ok": false,
+          "pred": "D",
+          "gold": "B",
+          "elapsed_s": 49.874
+        },
+        {
+          "idx": 28,
+          "group": "all",
+          "ok": false,
+          "pred": "D",
+          "gold": "C",
+          "elapsed_s": 19.934
+        },
+        {
+          "idx": 29,
+          "group": "all",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 16.341
+        }
+      ]
+    },
+    "mmlu_pro": {
+      "n": 70,
+      "correct": 48,
+      "acc_pct": 68.57,
+      "ci95": [
+        57.14,
+        78.57
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "group": "biology",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 21.879
+        },
+        {
+          "idx": 1,
+          "group": "biology",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 15.426
+        },
+        {
+          "idx": 2,
+          "group": "biology",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 55.631
+        },
+        {
+          "idx": 3,
+          "group": "biology",
+          "ok": false,
+          "pred": "G",
+          "gold": "I",
+          "elapsed_s": 9.7
+        },
+        {
+          "idx": 4,
+          "group": "biology",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 31.13
+        },
+        {
+          "idx": 5,
+          "group": "business",
+          "ok": true,
+          "pred": "I",
+          "gold": "I",
+          "elapsed_s": 12.359
+        },
+        {
+          "idx": 6,
+          "group": "business",
+          "ok": false,
+          "pred": "J",
+          "gold": "F",
+          "elapsed_s": 32.214
+        },
+        {
+          "idx": 7,
+          "group": "business",
+          "ok": true,
+          "pred": "J",
+          "gold": "J",
+          "elapsed_s": 26.9
+        },
+        {
+          "idx": 8,
+          "group": "business",
+          "ok": false,
+          "pred": "H",
+          "gold": "C",
+          "elapsed_s": 54.241
+        },
+        {
+          "idx": 9,
+          "group": "business",
+          "ok": true,
+          "pred": "G",
+          "gold": "G",
+          "elapsed_s": 7.65
+        },
+        {
+          "idx": 10,
+          "group": "chemistry",
+          "ok": false,
+          "pred": "H",
+          "gold": "C",
+          "elapsed_s": 54.548
+        },
+        {
+          "idx": 11,
+          "group": "chemistry",
+          "ok": false,
+          "pred": "A",
+          "gold": "D",
+          "elapsed_s": 57.713
+        },
+        {
+          "idx": 12,
+          "group": "chemistry",
+          "ok": false,
+          "pred": "E",
+          "gold": "B",
+          "elapsed_s": 22.637
+        },
+        {
+          "idx": 13,
+          "group": "chemistry",
+          "ok": true,
+          "pred": "J",
+          "gold": "J",
+          "elapsed_s": 32.517
+        },
+        {
+          "idx": 14,
+          "group": "chemistry",
+          "ok": false,
+          "pred": "D",
+          "gold": "E",
+          "elapsed_s": 47.736
+        },
+        {
+          "idx": 15,
+          "group": "computer science",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 8.605
+        },
+        {
+          "idx": 16,
+          "group": "computer science",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 8.816
+        },
+        {
+          "idx": 17,
+          "group": "computer science",
+          "ok": false,
+          "pred": "C",
+          "gold": "A",
+          "elapsed_s": 50.48
+        },
+        {
+          "idx": 18,
+          "group": "computer science",
+          "ok": true,
+          "pred": "F",
+          "gold": "F",
+          "elapsed_s": 56.083
+        },
+        {
+          "idx": 19,
+          "group": "computer science",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 15.457
+        },
+        {
+          "idx": 20,
+          "group": "economics",
+          "ok": true,
+          "pred": "G",
+          "gold": "G",
+          "elapsed_s": 4.211
+        },
+        {
+          "idx": 21,
+          "group": "economics",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 8.747
+        },
+        {
+          "idx": 22,
+          "group": "economics",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 61.013
+        },
+        {
+          "idx": 23,
+          "group": "economics",
+          "ok": false,
+          "pred": "H",
+          "gold": "I",
+          "elapsed_s": 15.864
+        },
+        {
+          "idx": 24,
+          "group": "economics",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 15.854
+        },
+        {
+          "idx": 25,
+          "group": "engineering",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 11.614
+        },
+        {
+          "idx": 26,
+          "group": "engineering",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 3.85
+        },
+        {
+          "idx": 27,
+          "group": "engineering",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 15.204
+        },
+        {
+          "idx": 28,
+          "group": "engineering",
+          "ok": true,
+          "pred": "H",
+          "gold": "H",
+          "elapsed_s": 27.433
+        },
+        {
+          "idx": 29,
+          "group": "engineering",
+          "ok": false,
+          "pred": "D",
+          "gold": "G",
+          "elapsed_s": 12.091
+        },
+        {
+          "idx": 30,
+          "group": "health",
+          "ok": true,
+          "pred": "E",
+          "gold": "E",
+          "elapsed_s": 7.454
+        },
+        {
+          "idx": 31,
+          "group": "health",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 57.394
+        },
+        {
+          "idx": 32,
+          "group": "health",
+          "ok": true,
+          "pred": "I",
+          "gold": "I",
+          "elapsed_s": 64.051
+        },
+        {
+          "idx": 33,
+          "group": "health",
+          "ok": true,
+          "pred": "F",
+          "gold": "F",
+          "elapsed_s": 35.456
+        },
+        {
+          "idx": 34,
+          "group": "health",
+          "ok": false,
+          "pred": "I",
+          "gold": "D",
+          "elapsed_s": 52.47
+        },
+        {
+          "idx": 35,
+          "group": "history",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 15.497
+        },
+        {
+          "idx": 36,
+          "group": "history",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 18.248
+        },
+        {
+          "idx": 37,
+          "group": "history",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 11.347
+        },
+        {
+          "idx": 38,
+          "group": "history",
+          "ok": false,
+          "pred": "B",
+          "gold": "E",
+          "elapsed_s": 66.956
+        },
+        {
+          "idx": 39,
+          "group": "history",
+          "ok": false,
+          "pred": "D",
+          "gold": "G",
+          "elapsed_s": 3.619
+        },
+        {
+          "idx": 40,
+          "group": "law",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 57.516
+        },
+        {
+          "idx": 41,
+          "group": "law",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 22.114
+        },
+        {
+          "idx": 42,
+          "group": "law",
+          "ok": false,
+          "pred": "H",
+          "gold": "F",
+          "elapsed_s": 67.775
+        },
+        {
+          "idx": 43,
+          "group": "law",
+          "ok": false,
+          "pred": "I",
+          "gold": "A",
+          "elapsed_s": 41.327
+        },
+        {
+          "idx": 44,
+          "group": "law",
+          "ok": true,
+          "pred": "E",
+          "gold": "E",
+          "elapsed_s": 19.08
+        },
+        {
+          "idx": 45,
+          "group": "math",
+          "ok": false,
+          "pred": "B",
+          "gold": "H",
+          "elapsed_s": 67.203
+        },
+        {
+          "idx": 46,
+          "group": "math",
+          "ok": false,
+          "pred": "C",
+          "gold": "H",
+          "elapsed_s": 56.208
+        },
+        {
+          "idx": 47,
+          "group": "math",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 14.22
+        },
+        {
+          "idx": 48,
+          "group": "math",
+          "ok": true,
+          "pred": "H",
+          "gold": "H",
+          "elapsed_s": 42.681
+        },
+        {
+          "idx": 49,
+          "group": "math",
+          "ok": false,
+          "pred": "C",
+          "gold": "B",
+          "elapsed_s": 54.009
+        },
+        {
+          "idx": 50,
+          "group": "other",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 10.41
+        },
+        {
+          "idx": 51,
+          "group": "other",
+          "ok": true,
+          "pred": "C",
+          "gold": "C",
+          "elapsed_s": 13.211
+        },
+        {
+          "idx": 52,
+          "group": "other",
+          "ok": false,
+          "pred": "C",
+          "gold": "B",
+          "elapsed_s": 57.936
+        },
+        {
+          "idx": 53,
+          "group": "other",
+          "ok": true,
+          "pred": "G",
+          "gold": "G",
+          "elapsed_s": 9.422
+        },
+        {
+          "idx": 54,
+          "group": "other",
+          "ok": true,
+          "pred": "F",
+          "gold": "F",
+          "elapsed_s": 9.452
+        },
+        {
+          "idx": 55,
+          "group": "philosophy",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 9.706
+        },
+        {
+          "idx": 56,
+          "group": "philosophy",
+          "ok": false,
+          "pred": "E",
+          "gold": "D",
+          "elapsed_s": 51.721
+        },
+        {
+          "idx": 57,
+          "group": "philosophy",
+          "ok": true,
+          "pred": "I",
+          "gold": "I",
+          "elapsed_s": 53.45
+        },
+        {
+          "idx": 58,
+          "group": "philosophy",
+          "ok": true,
+          "pred": "A",
+          "gold": "A",
+          "elapsed_s": 20.918
+        },
+        {
+          "idx": 59,
+          "group": "philosophy",
+          "ok": true,
+          "pred": "E",
+          "gold": "E",
+          "elapsed_s": 33.501
+        },
+        {
+          "idx": 60,
+          "group": "physics",
+          "ok": false,
+          "pred": "E",
+          "gold": "I",
+          "elapsed_s": 37.075
+        },
+        {
+          "idx": 61,
+          "group": "physics",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 54.999
+        },
+        {
+          "idx": 62,
+          "group": "physics",
+          "ok": true,
+          "pred": "D",
+          "gold": "D",
+          "elapsed_s": 8.297
+        },
+        {
+          "idx": 63,
+          "group": "physics",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 20.5
+        },
+        {
+          "idx": 64,
+          "group": "physics",
+          "ok": true,
+          "pred": "J",
+          "gold": "J",
+          "elapsed_s": 57.963
+        },
+        {
+          "idx": 65,
+          "group": "psychology",
+          "ok": false,
+          "pred": "D",
+          "gold": "E",
+          "elapsed_s": 27.146
+        },
+        {
+          "idx": 66,
+          "group": "psychology",
+          "ok": true,
+          "pred": "I",
+          "gold": "I",
+          "elapsed_s": 36.347
+        },
+        {
+          "idx": 67,
+          "group": "psychology",
+          "ok": true,
+          "pred": "E",
+          "gold": "E",
+          "elapsed_s": 15.255
+        },
+        {
+          "idx": 68,
+          "group": "psychology",
+          "ok": true,
+          "pred": "F",
+          "gold": "F",
+          "elapsed_s": 53.411
+        },
+        {
+          "idx": 69,
+          "group": "psychology",
+          "ok": true,
+          "pred": "B",
+          "gold": "B",
+          "elapsed_s": 18.916
+        }
+      ]
+    },
+    "humaneval": {
+      "n": 30,
+      "passed": 29,
+      "pass_at_1_pct": 96.67,
+      "ci95": [
+        90.0,
+        100.0
+      ],
+      "items": [
+        {
+          "task_id": "HumanEval/0",
+          "ok": true,
+          "elapsed_s": 17.771
+        },
+        {
+          "task_id": "HumanEval/1",
+          "ok": true,
+          "elapsed_s": 37.695
+        },
+        {
+          "task_id": "HumanEval/2",
+          "ok": true,
+          "elapsed_s": 17.09
+        },
+        {
+          "task_id": "HumanEval/3",
+          "ok": true,
+          "elapsed_s": 15.332
+        },
+        {
+          "task_id": "HumanEval/4",
+          "ok": true,
+          "elapsed_s": 29.869
+        },
+        {
+          "task_id": "HumanEval/5",
+          "ok": true,
+          "elapsed_s": 20.592
+        },
+        {
+          "task_id": "HumanEval/6",
+          "ok": true,
+          "elapsed_s": 29.753
+        },
+        {
+          "task_id": "HumanEval/7",
+          "ok": true,
+          "elapsed_s": 13.363
+        },
+        {
+          "task_id": "HumanEval/8",
+          "ok": true,
+          "elapsed_s": 17.744
+        },
+        {
+          "task_id": "HumanEval/9",
+          "ok": true,
+          "elapsed_s": 17.724
+        },
+        {
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "elapsed_s": 65.508
+        },
+        {
+          "task_id": "HumanEval/11",
+          "ok": true,
+          "elapsed_s": 24.473
+        },
+        {
+          "task_id": "HumanEval/12",
+          "ok": true,
+          "elapsed_s": 25.633
+        },
+        {
+          "task_id": "HumanEval/13",
+          "ok": true,
+          "elapsed_s": 17.596
+        },
+        {
+          "task_id": "HumanEval/14",
+          "ok": true,
+          "elapsed_s": 11.106
+        },
+        {
+          "task_id": "HumanEval/15",
+          "ok": true,
+          "elapsed_s": 11.077
+        },
+        {
+          "task_id": "HumanEval/16",
+          "ok": true,
+          "elapsed_s": 10.675
+        },
+        {
+          "task_id": "HumanEval/17",
+          "ok": true,
+          "elapsed_s": 39.993
+        },
+        {
+          "task_id": "HumanEval/18",
+          "ok": true,
+          "elapsed_s": 44.584
+        },
+        {
+          "task_id": "HumanEval/19",
+          "ok": true,
+          "elapsed_s": 21.727
+        },
+        {
+          "task_id": "HumanEval/20",
+          "ok": true,
+          "elapsed_s": 25.643
+        },
+        {
+          "task_id": "HumanEval/21",
+          "ok": true,
+          "elapsed_s": 23.12
+        },
+        {
+          "task_id": "HumanEval/22",
+          "ok": true,
+          "elapsed_s": 14.105
+        },
+        {
+          "task_id": "HumanEval/23",
+          "ok": true,
+          "elapsed_s": 4.927
+        },
+        {
+          "task_id": "HumanEval/24",
+          "ok": true,
+          "elapsed_s": 50.069
+        },
+        {
+          "task_id": "HumanEval/25",
+          "ok": true,
+          "elapsed_s": 31.411
+        },
+        {
+          "task_id": "HumanEval/26",
+          "ok": true,
+          "elapsed_s": 24.097
+        },
+        {
+          "task_id": "HumanEval/27",
+          "ok": true,
+          "elapsed_s": 13.231
+        },
+        {
+          "task_id": "HumanEval/28",
+          "ok": true,
+          "elapsed_s": 7.792
+        },
+        {
+          "task_id": "HumanEval/29",
+          "ok": true,
+          "elapsed_s": 12.185
+        }
+      ]
+    },
+    "gsm8k": {
+      "n": 30,
+      "correct": 28,
+      "acc_pct": 93.33,
+      "ci95": [
+        83.33,
+        100.0
+      ],
+      "items": [
+        {
+          "idx": 0,
+          "ok": true,
+          "elapsed_s": 31.857
+        },
+        {
+          "idx": 1,
+          "ok": true,
+          "elapsed_s": 14.844
+        },
+        {
+          "idx": 2,
+          "ok": true,
+          "elapsed_s": 7.075
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "elapsed_s": 16.98
+        },
+        {
+          "idx": 4,
+          "ok": true,
+          "elapsed_s": 11.678
+        },
+        {
+          "idx": 5,
+          "ok": true,
+          "elapsed_s": 26.321
+        },
+        {
+          "idx": 6,
+          "ok": true,
+          "elapsed_s": 38.346
+        },
+        {
+          "idx": 7,
+          "ok": false,
+          "elapsed_s": 18.354
+        },
+        {
+          "idx": 8,
+          "ok": true,
+          "elapsed_s": 9.829
+        },
+        {
+          "idx": 9,
+          "ok": true,
+          "elapsed_s": 15.376
+        },
+        {
+          "idx": 10,
+          "ok": true,
+          "elapsed_s": 15.333
+        },
+        {
+          "idx": 11,
+          "ok": true,
+          "elapsed_s": 28.54
+        },
+        {
+          "idx": 12,
+          "ok": true,
+          "elapsed_s": 22.194
+        },
+        {
+          "idx": 13,
+          "ok": true,
+          "elapsed_s": 16.181
+        },
+        {
+          "idx": 14,
+          "ok": true,
+          "elapsed_s": 11.406
+        },
+        {
+          "idx": 15,
+          "ok": true,
+          "elapsed_s": 11.95
+        },
+        {
+          "idx": 16,
+          "ok": false,
+          "elapsed_s": 82.518
+        },
+        {
+          "idx": 17,
+          "ok": true,
+          "elapsed_s": 19.185
+        },
+        {
+          "idx": 18,
+          "ok": true,
+          "elapsed_s": 13.824
+        },
+        {
+          "idx": 19,
+          "ok": true,
+          "elapsed_s": 35.126
+        },
+        {
+          "idx": 20,
+          "ok": true,
+          "elapsed_s": 18.684
+        },
+        {
+          "idx": 21,
+          "ok": true,
+          "elapsed_s": 15.73
+        },
+        {
+          "idx": 22,
+          "ok": true,
+          "elapsed_s": 16.514
+        },
+        {
+          "idx": 23,
+          "ok": true,
+          "elapsed_s": 23.878
+        },
+        {
+          "idx": 24,
+          "ok": true,
+          "elapsed_s": 10.628
+        },
+        {
+          "idx": 25,
+          "ok": true,
+          "elapsed_s": 24.406
+        },
+        {
+          "idx": 26,
+          "ok": true,
+          "elapsed_s": 15.523
+        },
+        {
+          "idx": 27,
+          "ok": true,
+          "elapsed_s": 28.305
+        },
+        {
+          "idx": 28,
+          "ok": true,
+          "elapsed_s": 23.733
+        },
+        {
+          "idx": 29,
+          "ok": true,
+          "elapsed_s": 31.737
+        }
+      ]
+    }
+  }
+}
