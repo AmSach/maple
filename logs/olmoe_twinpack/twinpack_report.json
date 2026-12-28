@@ -1,0 +1,199 @@
+{
+  "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
+  "baseline": {
+    "wt2_ppl": 17.1797,
+    "avg_dom_ppl": 9.6393,
+    "avg_dom_kld": 0.0,
+    "avg_dom_top1": 100.0,
+    "domains": {
+      "code": {
+        "ppl": 2.8038,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "math": {
+        "ppl": 12.4744,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "prose": {
+        "ppl": 13.6398,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      }
+    },
+    "mcq": {
+      "arc_easy": 66.5,
+      "arc_challenge": 44.5,
+      "hellaswag": 69.33,
+      "winogrande": 67.0,
+      "boolq": 76.0,
+      "openbookqa": 48.0
+    },
+    "avg_mcq": 61.89,
+    "eval_sec": 114.4,
+    "wt2_1024": 11.4821
+  },
+  "results": [
+    {
+      "name": "perm_merge_coact_a",
+      "mlp_pct_of_orig": 50.0,
+      "extra_pct_of_orig": 0.03,
+      "mean_alpha": 1.3501,
+      "mean_max_split": 0.5,
+      "build_sec": 223.5,
+      "wt2_1024": 178.691,
+      "wt2_ppl": 274.0816,
+      "avg_dom_ppl": 128.3346,
+      "avg_dom_kld": 3.6563,
+      "avg_dom_top1": 31.77,
+      "domains": {
+        "code": {
+          "ppl": 168.3913,
+          "kld": 4.5436,
+          "top1_pct": 26.73
+        },
+        "math": {
+          "ppl": 54.6977,
+          "kld": 3.0914,
+          "top1_pct": 40.78
+        },
+        "prose": {
+          "ppl": 161.9147,
+          "kld": 3.3338,
+          "top1_pct": 27.81
+        }
+      },
+      "mcq": {
+        "arc_easy": 42.5,
+        "arc_challenge": 27.0,
+        "hellaswag": 40.0,
+        "winogrande": 54.0,
+        "boolq": 65.0,
+        "openbookqa": 29.0
+      },
+      "avg_mcq": 42.92,
+      "eval_sec": 51.2
+    },
+    {
+      "name": "twinpack_50_50_coact",
+      "mlp_pct_of_orig": 50.0,
+      "extra_pct_of_orig": 0.03,
+      "mean_alpha": 1.0,
+      "mean_max_split": 0.5,
+      "build_sec": 60.9,
+      "wt2_1024": 46.5574,
+      "wt2_ppl": 70.4315,
+      "avg_dom_ppl": 31.1465,
+      "avg_dom_kld": 2.1028,
+      "avg_dom_top1": 45.99,
+      "domains": {
+        "code": {
+          "ppl": 18.0397,
+          "kld": 2.2286,
+          "top1_pct": 47.75
+        },
+        "math": {
+          "ppl": 16.5099,
+          "kld": 1.7455,
+          "top1_pct": 54.54
+        },
+        "prose": {
+          "ppl": 58.8899,
+          "kld": 2.3344,
+          "top1_pct": 35.69
+        }
+      },
+      "mcq": {
+        "arc_easy": 53.5,
+        "arc_challenge": 31.5,
+        "hellaswag": 47.33,
+        "winogrande": 55.0,
+        "boolq": 51.5,
+        "openbookqa": 36.0
+      },
+      "avg_mcq": 45.8,
+      "eval_sec": 48.9
+    },
+    {
+      "name": "twinpack_opt_coact",
+      "mlp_pct_of_orig": 50.0,
+      "extra_pct_of_orig": 0.03,
+      "mean_alpha": 1.0,
+      "mean_max_split": 0.685,
+      "build_sec": 60.7,
+      "wt2_1024": 46.3878,
+      "wt2_ppl": 69.5156,
+      "avg_dom_ppl": 37.0809,
+      "avg_dom_kld": 2.371,
+      "avg_dom_top1": 43.67,
+      "domains": {
+        "code": {
+          "ppl": 41.5496,
+          "kld": 3.0942,
+          "top1_pct": 39.58
+        },
+        "math": {
+          "ppl": 17.4576,
+          "kld": 1.8356,
+          "top1_pct": 52.58
+        },
+        "prose": {
+          "ppl": 52.2354,
+          "kld": 2.1833,
+          "top1_pct": 38.86
+        }
+      },
+      "mcq": {
+        "arc_easy": 52.0,
+        "arc_challenge": 36.5,
+        "hellaswag": 48.0,
+        "winogrande": 53.5,
+        "boolq": 60.0,
+        "openbookqa": 39.0
+      },
+      "avg_mcq": 48.17,
+      "eval_sec": 48.5
+    },
+    {
+      "name": "twinpack_opt_coact_a",
+      "mlp_pct_of_orig": 50.0,
+      "extra_pct_of_orig": 0.03,
+      "mean_alpha": 0.7078,
+      "mean_max_split": 0.685,
+      "build_sec": 158.1,
+      "wt2_1024": 41.1277,
+      "wt2_ppl": 61.1312,
+      "avg_dom_ppl": 35.0517,
+      "avg_dom_kld": 2.2947,
+      "avg_dom_top1": 46.47,
+      "domains": {
+        "code": {
+          "ppl": 40.9751,
+          "kld": 3.0774,
+          "top1_pct": 41.76
+        },
+        "math": {
+          "ppl": 17.3382,
+          "kld": 1.7475,
+          "top1_pct": 56.47
+        },
+        "prose": {
+          "ppl": 46.8417,
+          "kld": 2.0593,
+          "top1_pct": 41.18
+        }
+      },
+      "mcq": {
+        "arc_easy": 55.5,
+        "arc_challenge": 34.5,
+        "hellaswag": 46.67,
+        "winogrande": 58.5,
+        "boolq": 68.0,
+        "openbookqa": 39.0
+      },
+      "avg_mcq": 50.36,
+      "eval_sec": 51.1
+    }
+  ]
+}

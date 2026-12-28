@@ -45,6 +45,10 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `obs_64x512_gcv_seq_alpha` | Width `64x512` | `0.000%` | `32,768` | `28.36` (`+16.88`) | `49.59` | `20.42` | `1.117` | `67.18%` | `47.08%` (`-14.8`) | `a=0.96`; `64x512` `cal64` ceiling |
 | `sb_sym_1000_c4_local` | SharedBasis `C=1` | `49.84%` MLP | `65,536` | `116.17` (`+104.69`) | `179.30` | `131.75` | `3.620` | `32.02%` | `42.70%` (`-19.2`) | KILLED: `V_in` pre-SwiGLU destroys nonlinear gates! |
 | `sb_asym_layer_c4_local` | SharedBasis `C=1` | `49.74%` MLP | `65,536` | `162.09` (`+150.61`) | `236.78` | `179.82` | `3.962` | `27.36%` | `42.11%` (`-19.8`) | KILLED: `-0.004` `cap_in` jumped PPL `+46`! |
+| `perm_merge_coact_a` | PermuteMerge `32E` | `+0.030%` | `32,768` | `178.69` (`+167.21`) | `274.08` | `128.33` | `3.656` | `31.77%` | `42.92%` (`-19.0`) | KILLED: Hungarian averaging blurs SwiGLU (`a=1.35`)! |
+| `twinpack_50_50_coact` | TwinPack `32E` | `+0.030%` | `32,768` | `46.56` (`+35.08`) | `70.43` | `31.15` | `2.103` | `45.99%` | `45.80%` (`-16.1`) | 3.8x better than PermuteMerge; cross-talk hurts code (`18.0`) |
+| `twinpack_opt_coact` | TwinPack `32E` | `+0.030%` | `32,768` | `46.39` (`+34.91`) | `69.52` | `37.08` | `2.371` | `43.67%` | `48.17%` (`-13.7`) | Optimal split (`0.69`), code cross-talk (`41.5`) |
+| `twinpack_opt_coact_a` | TwinPack `32E` | `+0.030%` | `32,768` | `41.13` (`+29.65`) | `61.13` | `35.05` | `2.295` | `46.47%` | `50.36%` (`-11.5`) | Strong MCQ (`50.36%`); killed remaining cross-talk runs to pivot to `OutBasis` + `SparseGPT 2:4`! |
 
 ## Key Diagnostic Discoveries
 1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**
