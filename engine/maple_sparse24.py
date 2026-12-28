@@ -102,22 +102,22 @@ def apply_sparsegpt_cholesky(
         else:
             keep_n, group_m = n_m_pattern
             mask_blk = torch.zeros(out_dim, count, dtype=torch.bool, device=w.device)
-            for j_g in range(0, count, group_m):
-                j_end = min(j_g + group_m, count)
-                if j_end - j_g < group_m:
-                    continue
-                d_sq = torch.clamp(h_inv_blk.diagonal()[j_g:j_end].pow(2), min=1e-12)
-                scores_g = w_blk[:, j_g:j_end].pow(2) / d_sq.unsqueeze(0)
-                drop_idx = torch.topk(scores_g, k=group_m - keep_n, dim=1, largest=False).indices
-                mask_blk[:, j_g:j_end].scatter_(1, drop_idx, True)
+            n_groups = count // group_m
+            if n_groups > 0:
+                end_g = n_groups * group_m
+                d_sq_all = torch.clamp(h_inv_blk.diagonal()[:end_g].pow(2), min=1e-12).view(1, n_groups, group_m)
+                scores_g = w_blk[:, :end_g].pow(2).view(out_dim, n_groups, group_m) / d_sq_all
+                drop_idx = torch.topk(scores_g, k=group_m - keep_n, dim=-1, largest=False).indices
+                m_view = mask_blk[:, :end_g].view(out_dim, n_groups, group_m)
+                m_view.scatter_(-1, drop_idx, True)
 
+        # Precompute scalar diagonal inverse once outside the column sweep (kills 128 GPU->CPU syncs!).
+        h_diag_inv = 1.0 / torch.clamp(h_inv_blk.diagonal(), min=1e-8)
         for j in range(count):
             col_w = w_blk[:, j]
-            d_jj = torch.clamp(h_inv_blk[j, j], min=1e-8)
-            col_q = col_w.clone()
-            col_q[mask_blk[:, j]] = 0.0
+            col_q = torch.where(mask_blk[:, j], torch.zeros_like(col_w), col_w)
             q_blk[:, j] = col_q
-            err_j = (col_w - col_q) / d_jj
+            err_j = (col_w - col_q) * h_diag_inv[j]
             err_blk[:, j] = err_j
             if j + 1 < count:
                 w_blk[:, j + 1 :] -= err_j.unsqueeze(1) * h_inv_blk[j, j + 1 :].unsqueeze(0)
