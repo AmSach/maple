@@ -159,3 +159,14 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
   - *Say out loud:* "Two bugs compounded: our legacy profiler ran on a 12.7 KB calibration file with minimum 1 call per expert, and we sliced weights after quantization instead of pruning in BF16 first. Fixing just the calibration density dropped 64-expert WikiText-2 PPL from 37.39 to 11.92 and raised GSM8K from 13-22% to 76.7-90.0%. MAPLE v2 goes much further by optimizing exact joint output error, healing with Forward-KL LoRA, and re-running imatrix after pruning."
 - **Q: Why not use static Ridge scaling without training?**
   - *Say out loud:* "We tested it honestly instead of assuming. Static Ridge scales lower single-layer Gram error from 0.1442 to 0.1421, but end-to-end top-8 router renormalization already boosts surviving scale, nudging unhealed KL from 0.2042 to 0.2081. So we keep Ridge OBD for subset selection and initialize per-expert multipliers at 1.0 to optimize jointly under end-to-end Forward KL."
+
+## 7. Universal MAPLE v2 CLI & L2-Anchored Differentiable Block-Scale QAT
+- **Why this matters (general software moat, not a tiny niche):** Competitors like `LA-REAP` only score experts heuristically, and `LA-Quant v2.0` only tunes quantization scales without better pruning. Combining all three inside ONE installable engine (`pyproject.toml` + `engine/maple_v2_cli.py`) makes MAPLE v2 competitive on every MoE family and every VRAM tier (5 GB, 8 GB, 12 GB, 24 GB+).
+- **`engine/maple_v2_quant_heal.py` (plain-English analogy):** Think of rounding a photo's brightness into only 4 crayons (`2-bit`). Static quantization picks one ruler per block and freezes it, so one huge pixel crushes all 31 normal pixels. `BlockScaleQATLinear` learns a small per-block ruler tweak (`s_eff = init_scales * exp(clip(log_scale_delta))`) while keeping an L2 leash (`anchor_weight * mean(log_scale_delta^2)`) and restoring the lowest-MSE checkpoint so rounding jumps never hurt quality.
+  - `# Exact formula (LSQ decoupled STE): W_hat = q_hard * s`, so `dW_hat / ds = q_hard` (zero `(W/s)*s` cancellation) and `dW_hat / dW = 1` inside `[-q_max, +q_max]`.
+- **`engine/maple_v2_cli.py` copy-paste commands:**
+  - `python engine/maple_v2_cli.py info`
+  - `python engine/maple_v2_cli.py compare --stats logs/maple_v2_inkling/inkling_stats.npz --k-values 64,80,96`
+  - `python engine/maple_v2_cli.py solve --stats logs/maple_v2_inkling/inkling_stats.npz --target-k 64 --method maple_v2_ridge --out-map out_k64.json`
+  - `python engine/maple_v2_cli.py verify-map --map out_k64.json --expected-k 64 --num-experts 128`
+- **Q&A (`Say out loud:`):** "Instead of building one-off scripts for a small niche, MAPLE v2 is a single engine combining exact output-Gram pruning, Forward-KL LoRA/router recovery, and L2-anchored differentiable block-scale quantization. That works on any MoE architecture and any GPU size tier."

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maple-v2"
+version = "2.0.0"
+description = "Universal output-Gram MoE expert pruning, Forward-KL recovery, and L2-anchored block-scale quant-aware distillation."
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24.0",
+    "gguf>=0.10.0",
+    "huggingface_hub>=0.20.0",
+]
+
+[project.optional-dependencies]
+gpu = ["torch>=2.2.0", "transformers>=4.45.0", "datasets>=2.19.0", "safetensors>=0.4.0"]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+maple-v2 = "engine.maple_v2_cli:main"
+
+[tool.setuptools.packages.find]
+include = ["engine*"]
