@@ -1,0 +1,79 @@
+{
+  "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
+  "cal_tokens": 65536,
+  "baseline": {
+    "wt2_ppl": 17.1797,
+    "avg_dom_ppl": 9.6393,
+    "avg_dom_kld": 0.0,
+    "avg_dom_top1": 100.0,
+    "domains": {
+      "code": {
+        "ppl": 2.8038,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "math": {
+        "ppl": 12.4744,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "prose": {
+        "ppl": 13.6398,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      }
+    },
+    "mcq": {
+      "arc_easy": 66.5,
+      "arc_challenge": 44.5,
+      "hellaswag": 69.33,
+      "winogrande": 67.0,
+      "boolq": 76.0,
+      "openbookqa": 48.0
+    },
+    "avg_mcq": 61.89,
+    "eval_sec": 115.5,
+    "wt2_1024": 11.4821
+  },
+  "results": [
+    {
+      "name": "maple_24h_56e_flex_rw",
+      "kept_experts_total": 896,
+      "nnz_pct_of_orig": 43.75,
+      "total_fp16_bytes_pct": 49.22,
+      "build_sec": 828.7,
+      "wt2_1024": 20.3281,
+      "wt2_ppl": 32.9814,
+      "avg_dom_ppl": 14.4389,
+      "avg_dom_kld": 0.6948,
+      "avg_dom_top1": 74.44,
+      "domains": {
+        "code": {
+          "ppl": 3.1905,
+          "kld": 0.2377,
+          "top1_pct": 87.39
+        },
+        "math": {
+          "ppl": 14.577,
+          "kld": 0.73,
+          "top1_pct": 78.76
+        },
+        "prose": {
+          "ppl": 25.5493,
+          "kld": 1.1167,
+          "top1_pct": 57.16
+        }
+      },
+      "mcq": {
+        "arc_easy": 57.5,
+        "arc_challenge": 40.5,
+        "hellaswag": 57.33,
+        "winogrande": 65.0,
+        "boolq": 72.5,
+        "openbookqa": 46.0
+      },
+      "avg_mcq": 56.47,
+      "eval_sec": 47.7
+    }
+  ]
+}
