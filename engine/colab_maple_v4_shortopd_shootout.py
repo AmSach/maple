@@ -582,45 +582,60 @@ def physically_slice_model_for_recovery(
 
 def restore_full_and_slice(
     model: nn.Module,
-    pristine_state_cpu: Dict[str, torch.Tensor],
+    teacher_source: nn.Module,
     moe_handles: Sequence[MoeLayerHandle],
     keep_map: Dict[int, List[int]],
     num_experts_orig: int,
     device: torch.device,
 ) -> None:
-    """Restore pristine full weights ON CPU, physically slice ON CPU, then move ONLY kept student to GPU."""
-    # Step 1: Move model to CPU and release GPU memory so full 16-bit weights never double-allocate on VRAM.
+    """Copy non-expert weights and kept expert slices straight from frozen `teacher_source` on CPU.
+
+    Avoids holding a duplicate 13+ GiB `pristine_state` dict in host RAM (which triggered
+    SIGKILL on 50 GiB High-RAM T4 when restoring 6.9B OLMoE between stages).
+    """
+    # Step 1: Move student off GPU and drop previous tensor buffers cleanly before rebuilding slices.
     model.to("cpu")
     gc.collect()
     if device.type == "cuda":
         torch.cuda.empty_cache()
 
-    # Step 2: Recreate full-size tensor shapes on CPU, load pristine weights, then slice directly on CPU.
-    with torch.no_grad():
-        for handle in moe_handles:
-            if handle.experts_style != "fused3d":
-                raise RuntimeError("Dynamic re-slicing across stages requires fused3d experts")
-            gate_obj = getattr(handle.moe_block, handle.gate_attr)
-            base_gate = gate_obj.base_gate if isinstance(gate_obj, MaskingRouterWrapper) else gate_obj
-            base_gate.num_experts = num_experts_orig
-            handle.moe_block.experts.num_experts = num_experts_orig
-            prefix = f"model.layers.{handle.layer_idx}."
-            for key, full_cpu in pristine_state_cpu.items():
-                if not key.startswith(prefix):
-                    continue
-                if key.endswith(".gate_up_proj"):
-                    handle.moe_block.experts.gate_up_proj = nn.Parameter(full_cpu.clone().contiguous())
-                elif key.endswith(".down_proj"):
-                    handle.moe_block.experts.down_proj = nn.Parameter(full_cpu.clone().contiguous())
-                elif key.endswith(".gate.weight") or key.endswith(".router.weight"):
-                    base_gate.weight = nn.Parameter(full_cpu.clone().contiguous())
-            if isinstance(gate_obj, MaskingRouterWrapper):
-                gate_obj.keep_mask = None
+    teacher_handles = find_moe_layers(teacher_source, topk_before_softmax=moe_handles[0].topk_before_softmax)
+    teacher_by_layer = {th.layer_idx: th for th in teacher_handles}
 
-    model.load_state_dict(pristine_state_cpu, strict=True)
-    physically_slice_model_for_recovery(model, moe_handles, keep_map, torch.device("cpu"))
-    model.to(device)
+    # Step 2: Copy shared parameters directly from frozen teacher (in-place, zero full-model clone).
+    with torch.no_grad():
+        teacher_params = dict(teacher_source.named_parameters())
+        for name, student_param in model.named_parameters():
+            if any(tag in name for tag in (".gate_up_proj", ".experts.down_proj", ".gate.weight", ".router.weight")):
+                continue
+            if name in teacher_params:
+                student_param.data.copy_(teacher_params[name].data)
+
+        # Step 3: Slice only kept experts and router rows directly from teacher into student.
+        for handle in moe_handles:
+            keep_indices = keep_map[handle.layer_idx]
+            idx_cpu = torch.tensor(keep_indices, dtype=torch.long, device="cpu")
+            t_handle = teacher_by_layer[handle.layer_idx]
+            t_gate = getattr(t_handle.moe_block, t_handle.gate_attr)
+            s_gate = getattr(handle.moe_block, handle.gate_attr)
+            s_base_gate = s_gate.base_gate if isinstance(s_gate, MaskingRouterWrapper) else s_gate
+            s_base_gate.weight = nn.Parameter(t_gate.weight.data[idx_cpu].contiguous())
+            if hasattr(s_base_gate, "num_experts"):
+                s_base_gate.num_experts = len(keep_indices)
+            if isinstance(s_gate, MaskingRouterWrapper):
+                s_gate.keep_mask = None
+
+            t_experts = t_handle.moe_block.experts
+            s_experts = handle.moe_block.experts
+            if handle.experts_style == "fused3d":
+                s_experts.gate_up_proj = nn.Parameter(t_experts.gate_up_proj.data[idx_cpu].contiguous())
+                s_experts.down_proj = nn.Parameter(t_experts.down_proj.data[idx_cpu].contiguous())
+                s_experts.num_experts = len(keep_indices)
+            else:
+                raise RuntimeError("Dynamic re-slicing across stages requires fused3d experts")
+
     gc.collect()
+    model.to(device)
     if device.type == "cuda":
         torch.cuda.empty_cache()
 
@@ -1031,12 +1046,11 @@ def main() -> None:
         report["recovery"]["skipped_reason"] = "--skip-recovery"
     else:
         set_layer_masks(moe_handles, None, num_experts, device)
-        # Unwrap routers before snapshotting pristine weights cleanly.
+        # Unwrap routers before Stage 3 slicing; frozen teacher_model itself serves as the pristine copy (saves ~13 GiB RAM).
         for handle in moe_handles:
             wrapped = getattr(handle.moe_block, handle.gate_attr)
             if isinstance(wrapped, MaskingRouterWrapper):
                 setattr(handle.moe_block, handle.gate_attr, wrapped.base_gate)
-        pristine_state = {name: tensor.detach().cpu().clone() for name, tensor in model.state_dict().items()}
 
         teacher_on_gpu = total_vram_gb >= (model_weights_gb * 1.85 + 2.5)
         teacher_model = AutoModelForCausalLM.from_pretrained(
@@ -1076,7 +1090,7 @@ def main() -> None:
         # Step 4B: Best one-shot 50% + ShortOPD (isolates on-policy rollouts + RKL mix vs off-policy FKL).
         if args.include_oneshot_opd:
             restore_full_and_slice(
-                model, pristine_state, moe_handles, best_oneshot_map, num_experts, device
+                model, teacher_model, moe_handles, best_oneshot_map, num_experts, device
             )
             report["recovery"]["oneshot_shortopd"] = run_recovery_round_exact(
                 student=model,
@@ -1104,7 +1118,7 @@ def main() -> None:
             ).keep_indices
             for layer_stat in stats_list
         }
-        restore_full_and_slice(model, pristine_state, moe_handles, mid_keep_map, num_experts, device)
+        restore_full_and_slice(model, teacher_model, moe_handles, mid_keep_map, num_experts, device)
         stage1_res = run_recovery_round_exact(
             student=model,
             teacher_model_cpu_or_gpu=teacher_model,
@@ -1163,7 +1177,7 @@ def main() -> None:
             "stage1_25pct": stage1_res,
             "stage2_50pct": stage2_res,
         }
-        del pristine_state, teacher_model
+        del teacher_model
         gc.collect()
         torch.cuda.empty_cache()
 
