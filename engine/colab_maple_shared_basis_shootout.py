@@ -118,11 +118,11 @@ class SharedBasisMoeWrapper(nn.Module):
         return y_out.reshape(batch_size, seq_len, hidden_dim)
 
 
-def unwrap_shared_basis_mlps(model: nn.Module) -> None:
+def unwrap_shared_basis_mlps(model: nn.Module, device: torch.device, dtype: torch.dtype) -> None:
     from transformers.models.olmoe.modeling_olmoe import OlmoeSparseMoeBlock
     for layer in model.model.layers:
         if isinstance(layer.mlp, SharedBasisMoeWrapper):
-            restored = OlmoeSparseMoeBlock(model.config)
+            restored = OlmoeSparseMoeBlock(model.config).to(device=device, dtype=dtype)
             restored.gate = layer.mlp.gate
             layer.mlp = restored
 
@@ -372,7 +372,7 @@ def main() -> None:
 
     for spec in specs:
         t0 = time.time()
-        unwrap_shared_basis_mlps(model)
+        unwrap_shared_basis_mlps(model, device, load_dtype)
         restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
 
         use_c4 = spec["cal"] == "c4"

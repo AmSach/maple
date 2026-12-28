@@ -704,7 +704,8 @@ def restore_model_from_disk(
                 continue
             blob = torch.load(teacher_layer_paths[li], map_location="cpu", weights_only=True)
             same_shape = (
-                tuple(layer.mlp.gate.weight.shape) == tuple(blob["gate_weight"].shape)
+                layer.mlp.experts.gate_up_proj.device == device
+                and tuple(layer.mlp.gate.weight.shape) == tuple(blob["gate_weight"].shape)
                 and tuple(layer.mlp.experts.gate_up_proj.shape) == tuple(blob["gate_up_proj"].shape)
                 and tuple(layer.mlp.experts.down_proj.shape) == tuple(blob["down_proj"].shape)
             )
