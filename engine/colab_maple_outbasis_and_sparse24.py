@@ -62,7 +62,7 @@ from maple_out_basis import (
     solve_layer_out_basis_budget_dp,
 )
 from maple_seq_compensate import SequentialCompConfig
-from maple_sparse24 import apply_sparsegpt_cholesky, apply_wanda_magnitude_mask
+from maple_sparse24 import apply_sparsegpt_cholesky_batched, apply_wanda_magnitude_mask
 from maple_v2_solver import solve_layer_pruning
 
 
@@ -250,19 +250,27 @@ def apply_sparsity_to_layer(
 
     zeros = 0
     total = 0
-    for eid in range(num_experts):
-        gu_orig = experts.gate_up_proj.data[eid]
-        dn_orig = experts.down_proj.data[eid]
-        if use_sgpt:
-            gu_new = apply_sparsegpt_cholesky(gu_orig, cov_x[eid].to(device), sparsity=0.5, n_m_pattern=n_m, block_size=128, damp_frac=0.01)
-            dn_new = apply_sparsegpt_cholesky(dn_orig, cov_a[eid].to(device), sparsity=0.5, n_m_pattern=n_m, block_size=128, damp_frac=0.01)
-        else:
-            gu_new = apply_wanda_magnitude_mask(gu_orig, cov_x[eid].to(device), sparsity=0.5, n_m_pattern=n_m)
-            dn_new = apply_wanda_magnitude_mask(dn_orig, cov_a[eid].to(device), sparsity=0.5, n_m_pattern=n_m)
-        experts.gate_up_proj.data[eid] = gu_new
-        experts.down_proj.data[eid] = dn_new
-        zeros += int((gu_new == 0).sum().item() + (dn_new == 0).sum().item())
-        total += int(gu_new.numel() + dn_new.numel())
+    batch_e = 4
+    if use_sgpt:
+        for e0 in range(0, num_experts, batch_e):
+            e1 = min(e0 + batch_e, num_experts)
+            hx_chunk = torch.stack([cov_x[e] for e in range(e0, e1)], dim=0).to(device)
+            ha_chunk = torch.stack([cov_a[e] for e in range(e0, e1)], dim=0).to(device)
+            gu_new = apply_sparsegpt_cholesky_batched(experts.gate_up_proj.data[e0:e1], hx_chunk, sparsity=0.5, n_m_pattern=n_m, block_size=128, damp_frac=0.01)
+            dn_new = apply_sparsegpt_cholesky_batched(experts.down_proj.data[e0:e1], ha_chunk, sparsity=0.5, n_m_pattern=n_m, block_size=128, damp_frac=0.01)
+            experts.gate_up_proj.data[e0:e1] = gu_new
+            experts.down_proj.data[e0:e1] = dn_new
+            zeros += int((gu_new == 0).sum().item() + (dn_new == 0).sum().item())
+            total += int(gu_new.numel() + dn_new.numel())
+            del hx_chunk, ha_chunk
+    else:
+        for eid in range(num_experts):
+            gu_new = apply_wanda_magnitude_mask(experts.gate_up_proj.data[eid], cov_x[eid].to(device), sparsity=0.5, n_m_pattern=n_m)
+            dn_new = apply_wanda_magnitude_mask(experts.down_proj.data[eid], cov_a[eid].to(device), sparsity=0.5, n_m_pattern=n_m)
+            experts.gate_up_proj.data[eid] = gu_new
+            experts.down_proj.data[eid] = dn_new
+            zeros += int((gu_new == 0).sum().item() + (dn_new == 0).sum().item())
+            total += int(gu_new.numel() + dn_new.numel())
     del cov_x, cov_a
     return 100.0 * zeros / max(1, total)
 

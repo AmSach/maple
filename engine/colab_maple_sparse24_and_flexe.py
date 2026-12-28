@@ -118,7 +118,6 @@ def main() -> None:
     comp_cfg_sp = SequentialCompConfig(alpha_ridge_frac=0.02, alpha_min=0.80, alpha_max=1.30)
 
     specs: List[Dict[str, Any]] = [
-        {"name": "wanda_24_bal", "track": "sparse_24", "sp_method": "wanda_24", "seq": False, "alpha": False},
         {"name": "sparsegpt_24_bal", "track": "sparse_24", "sp_method": "sparsegpt_24", "seq": False, "alpha": False},
         {"name": "maple_sgpt_24_seq_a", "track": "sparse_24", "sp_method": "sparsegpt_24", "seq": True, "alpha": True},
         {"name": "maple_sgpt_50u_seq_a", "track": "sparse_50u", "sp_method": "sparsegpt_50", "seq": True, "alpha": True},
@@ -167,10 +166,12 @@ def main() -> None:
                         tg_l.append((ho_t[0] - aa_t[0]).to(torch.float16).cpu())
 
             if spec["track"].startswith("sparse"):
+                t_li = time.time()
                 z_pct = apply_sparsity_to_layer(layer, mi_l, num_experts, top_k, spec["sp_method"], device, load_dtype)
                 zero_pct += z_pct / num_layers
                 if spec.get("alpha", False):
                     _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg_sp, device, load_dtype)
+                log_message(f"    [{spec['name']}] L{li:02d} done in {time.time()-t_li:.1f}s (zero={z_pct:.2f}%)")
             else:
                 target_k = int(spec["counts"][li])
                 stats, _ = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)

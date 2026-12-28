@@ -19,7 +19,7 @@ from maple_out_basis import (
     fit_orthonormal_output_basis,
     solve_layer_out_basis_budget_dp,
 )
-from maple_sparse24 import apply_sparsegpt_cholesky, apply_wanda_magnitude_mask
+from maple_sparse24 import apply_sparsegpt_cholesky, apply_sparsegpt_cholesky_batched, apply_wanda_magnitude_mask
 
 
 def test_out_basis_budget_and_orthonormal_fit() -> None:
@@ -65,3 +65,15 @@ def test_sparsegpt_24_exact_pattern_and_beats_wanda() -> None:
     err_wanda = float((y_true - x @ w_wanda.T).pow(2).sum().item())
     err_sgpt = float((y_true - x @ w_sgpt.T).pow(2).sum().item())
     assert err_sgpt < 0.25 * err_wanda, f"SparseGPT should crush Wanda: sgpt={err_sgpt:.2f} vs wanda={err_wanda:.2f}"
+
+
+def test_sparsegpt_batched_matches_single_exact() -> None:
+    torch.manual_seed(19)
+    ws = torch.randn(3, 24, 32)
+    xs = torch.randn(3, 128, 32)
+    hs = torch.bmm(xs.transpose(1, 2), xs)
+    batched_out = apply_sparsegpt_cholesky_batched(ws, hs, sparsity=0.5, n_m_pattern=(2, 4), block_size=16, damp_frac=1e-2)
+    for b_idx in range(3):
+        ref = apply_sparsegpt_cholesky(ws[b_idx], hs[b_idx], sparsity=0.5, n_m_pattern=(2, 4), block_size=16, damp_frac=1e-2)
+        assert torch.allclose(batched_out[b_idx], ref, atol=1e-4, rtol=1e-4)
+
