@@ -1,0 +1,98 @@
+{
+  "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
+  "orig_mlp_params": 6442450944,
+  "baseline": {
+    "wt2_ppl": 17.1797,
+    "avg_dom_ppl": 9.6393,
+    "avg_dom_kld": 0.0,
+    "avg_dom_top1": 100.0,
+    "domains": {
+      "code": {
+        "ppl": 2.8038,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "math": {
+        "ppl": 12.4744,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      },
+      "prose": {
+        "ppl": 13.6398,
+        "kld": 0.0,
+        "top1_pct": 100.0
+      }
+    },
+    "mcq": {
+      "arc_easy": 66.5,
+      "arc_challenge": 44.5,
+      "hellaswag": 69.33,
+      "winogrande": 67.0,
+      "boolq": 76.0,
+      "openbookqa": 48.0
+    },
+    "avg_mcq": 61.89,
+    "eval_sec": 116.3,
+    "wt2_1024": 11.4821
+  },
+  "dp_ranks_40e": [
+    1024,
+    256,
+    256,
+    256,
+    256,
+    1536,
+    1024,
+    1536,
+    384,
+    256,
+    512,
+    1024,
+    1536,
+    1024,
+    1024,
+    512
+  ],
+  "results": [
+    {
+      "name": "outbasis_r1024_38e_a",
+      "track": "dense_outbasis",
+      "mlp_or_nnz_pct": 50.0,
+      "mean_cap_out": 0.8796,
+      "mean_alpha": 0.6099,
+      "build_sec": 260.8,
+      "wt2_1024": 79.1298,
+      "wt2_ppl": 125.8159,
+      "avg_dom_ppl": 132.4686,
+      "avg_dom_kld": 3.4654,
+      "avg_dom_top1": 35.65,
+      "domains": {
+        "code": {
+          "ppl": 244.2046,
+          "kld": 4.8692,
+          "top1_pct": 25.2
+        },
+        "math": {
+          "ppl": 60.6323,
+          "kld": 2.9806,
+          "top1_pct": 45.07
+        },
+        "prose": {
+          "ppl": 92.5688,
+          "kld": 2.5465,
+          "top1_pct": 36.67
+        }
+      },
+      "mcq": {
+        "arc_easy": 44.5,
+        "arc_challenge": 34.5,
+        "hellaswag": 50.0,
+        "winogrande": 57.5,
+        "boolq": 67.5,
+        "openbookqa": 33.5
+      },
+      "avg_mcq": 47.92,
+      "eval_sec": 52.7
+    }
+  ]
+}

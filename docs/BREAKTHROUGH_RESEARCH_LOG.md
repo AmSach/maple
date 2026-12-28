@@ -48,7 +48,8 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `perm_merge_coact_a` | PermuteMerge `32E` | `+0.030%` | `32,768` | `178.69` (`+167.21`) | `274.08` | `128.33` | `3.656` | `31.77%` | `42.92%` (`-19.0`) | KILLED: Hungarian averaging blurs SwiGLU (`a=1.35`)! |
 | `twinpack_50_50_coact` | TwinPack `32E` | `+0.030%` | `32,768` | `46.56` (`+35.08`) | `70.43` | `31.15` | `2.103` | `45.99%` | `45.80%` (`-16.1`) | 3.8x better than PermuteMerge; cross-talk hurts code (`18.0`) |
 | `twinpack_opt_coact` | TwinPack `32E` | `+0.030%` | `32,768` | `46.39` (`+34.91`) | `69.52` | `37.08` | `2.371` | `43.67%` | `48.17%` (`-13.7`) | Optimal split (`0.69`), code cross-talk (`41.5`) |
-| `twinpack_opt_coact_a` | TwinPack `32E` | `+0.030%` | `32,768` | `41.13` (`+29.65`) | `61.13` | `35.05` | `2.295` | `46.47%` | `50.36%` (`-11.5`) | Strong MCQ (`50.36%`); killed remaining cross-talk runs to pivot to `OutBasis` + `SparseGPT 2:4`! |
+| `twinpack_opt_coact_a` | TwinPack `32E` | `+0.030%` | `32,768` | `41.13` (`+29.65`) | `61.13` | `35.05` | `2.295` | `46.47%` | `50.36%` (`-11.5`) | Strong MCQ (`50.36%`); cross-talk hurts code (`41.5`) |
+| `outbasis_r1024_38e_a` | OutBasis `38E` | `50.00%` MLP | `38,912` | `79.13` (`+67.65`) | `125.82` | `132.47` | `3.465` | `35.65%` | `47.92%` (`-14.0`) | KILLED: `cap_out=0.88` yet `C4` PCA erased tail syntax (`code=244.2`, `prose=92.6`)! |
 
 ## Key Diagnostic Discoveries
 1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**
