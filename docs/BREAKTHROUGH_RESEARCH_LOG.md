@@ -50,6 +50,7 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `twinpack_opt_coact` | TwinPack `32E` | `+0.030%` | `32,768` | `46.39` (`+34.91`) | `69.52` | `37.08` | `2.371` | `43.67%` | `48.17%` (`-13.7`) | Optimal split (`0.69`), code cross-talk (`41.5`) |
 | `twinpack_opt_coact_a` | TwinPack `32E` | `+0.030%` | `32,768` | `41.13` (`+29.65`) | `61.13` | `35.05` | `2.295` | `46.47%` | `50.36%` (`-11.5`) | Strong MCQ (`50.36%`); cross-talk hurts code (`41.5`) |
 | `outbasis_r1024_38e_a` | OutBasis `38E` | `50.00%` MLP | `38,912` | `79.13` (`+67.65`) | `125.82` | `132.47` | `3.465` | `35.65%` | `47.92%` (`-14.0`) | KILLED: `cap_out=0.88` yet `C4` PCA erased tail syntax (`code=244.2`, `prose=92.6`)! |
+| **`wanda_24_bal`** | **`2:4` Sparse (`64E`)** | `50.0%` NNZ (`+6.25%` idx FP16) | **`65,536`** | **`18.23` (`+6.75`)** | **`27.34`** | **`12.76`** | **`0.672`** | **`74.49%`** | **`59.14%` (`-2.75`)** | **MAJOR BREAKTHROUGH (uncompensated!): 4.5x less PPL excess vs FN-Prune, 6.9x less MCQ drop!** |
 
 ## Key Diagnostic Discoveries
 1. **i.i.d. GCV Overfitting Smoking Gun on `64`-seq `mixed` calibration:**
