@@ -18,7 +18,8 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from maple_v2_solver import load_layer_stats_npz, solve_layer_pruning
-from maple_v3_allocator import optimize_nonuniform_allocation
+from maple_v3_allocator import compute_layer_error_curves, optimize_nonuniform_allocation
+from maple_v4_joint_optimizer import build_joint_choices_from_stats, solve_joint_kb_knapsack_dp
 
 SUPPORTED_METHODS = (
     "freq",
@@ -174,6 +175,63 @@ def cmd_allocate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_joint_alloc(args: argparse.Namespace) -> int:
+    stats_list = load_layer_stats_npz(args.stats)
+    candidate_ks = list(range(args.k_min, args.k_max + 1, args.step))
+    bit_widths = [float(b.strip()) for b in args.bits.split(",") if b.strip()]
+    error_curves, keep_cache = compute_layer_error_curves(
+        stats_list=stats_list,
+        candidate_ks=candidate_ks,
+        method="maple_v2_gram",
+        normalize_passes=not args.no_pass_norm,
+    )
+    choices = build_joint_choices_from_stats(
+        error_curves=error_curves,
+        params_per_expert=args.params_per_expert,
+        bit_widths=bit_widths,
+        num_total_experts=stats_list[0].num_experts,
+        default_quant_scale=args.quant_scale,
+    )
+    layer_weights = {
+        st.layer_idx: (1.0 if args.equal_layer_weights else float(st.num_passes))
+        for st in stats_list
+    }
+    target_bytes = int(args.budget_gb * 1e9)
+    joint_res = solve_joint_kb_knapsack_dp(
+        layer_choices=choices,
+        byte_budget=target_bytes,
+        layer_weights=layer_weights,
+        budget_unit_bytes=max(1024 * 1024, target_bytes // 1500),
+    )
+    out_obj = {
+        "byte_budget": target_bytes,
+        "total_bytes_used": joint_res.total_bytes_used,
+        "optimal_objective": round(joint_res.optimal_objective, 6),
+        "plan": {
+            str(li): {
+                "k": c.num_experts,
+                "bits": c.bit_width,
+                "mb": round(c.byte_cost / 1e6, 2),
+                "prune_err": round(c.prune_error, 5),
+                "quant_err": round(c.quant_error, 5),
+                "keep_indices": keep_cache[li][c.num_experts],
+            }
+            for li, c in sorted(joint_res.choices.items())
+        },
+        "llama_quantize_tensor_types": joint_res.llama_quantize_tensor_types,
+    }
+    out_path = Path(args.out_json)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out_obj, indent=2), encoding="utf-8")
+    summary = [(joint_res.choices[li].num_experts, joint_res.choices[li].bit_width) for li in sorted(joint_res.choices)]
+    print(
+        f"[maple-v4 joint-alloc] budget={args.budget_gb:.2f}GB used={joint_res.total_bytes_used/1e9:.3f}GB "
+        f"obj={joint_res.optimal_objective:.5f} -> {out_path}"
+    )
+    print(f"  (k, bits) per layer: {summary}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="maple-v2", description="MAPLE v2 universal MoE pruning and recovery CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -219,6 +277,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_alloc.add_argument("--no-pass-norm", action="store_true")
     p_alloc.add_argument("--out-map", required=True)
     p_alloc.set_defaults(func=cmd_allocate)
+
+    p_joint = sub.add_parser("joint-alloc", help="MAPLE v4 exact joint (k_l, b_l) byte-budget DP optimizer")
+    p_joint.add_argument("--stats", required=True)
+    p_joint.add_argument("--budget-gb", type=float, required=True)
+    p_joint.add_argument("--params-per-expert", type=int, required=True)
+    p_joint.add_argument("--k-min", type=int, default=32)
+    p_joint.add_argument("--k-max", type=int, default=120)
+    p_joint.add_argument("--step", type=int, default=8)
+    p_joint.add_argument("--bits", default="2.0,2.5,3.0,4.0")
+    p_joint.add_argument("--quant-scale", type=float, default=0.85)
+    p_joint.add_argument("--equal-layer-weights", action="store_true")
+    p_joint.add_argument("--no-pass-norm", action="store_true")
+    p_joint.add_argument("--out-json", required=True)
+    p_joint.set_defaults(func=cmd_joint_alloc)
 
     return parser
 

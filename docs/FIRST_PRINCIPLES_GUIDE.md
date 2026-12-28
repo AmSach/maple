@@ -180,3 +180,17 @@ E:\Python312\python.exe -m pytest -v -s E:\maple\tests\test_maple_v2_solver.py E
 - **`engine/maple_v3_router_absorb.py` (zero-cost closed-form residual absorption):**
   - Masks excised experts to `-inf` so rank-`(k+1)..(2k)` fallback experts enter top-`k` identically to runtime, computes the true missing residual `r_miss = y_full - y_pruned`, and folds a trust-region-capped Ridge update `delta_W_down[s]` directly into surviving `W_down[s]`: **zero extra parameters, zero runtime latency penalty.**
 - **Model pivot:** Moving primary benchmark focus off `Inkling-2-Mini` onto mainstream frontier open MoEs: **`Qwen4-35B-A3B`**, **`Qwen3-30B-A3B`**, **`Gemma-4-26B-A4B`**, and **`gpt-oss-20b`**.
+
+## 9. MAPLE v4 Novel Co-Design: Joint `(k_l, b_l)` Byte-Budget DP + Fisher Metric + Quant-Noise Robustness
+- **Why every standalone 2026 method leaves performance on the table:**
+  - `EvoESAP` / `OMP-MoE` choose expert count `k_l` assuming one fixed bit-width `b`.
+  - `MxMoE` / `MoPEQ` choose bit-width `b_l` assuming one fixed expert count `k`.
+  - `REAP` / `HOPE` score experts using blind Euclidean L2 error (ignoring final logit KL sensitivity and ignoring which experts break worst under 2-bit rounding).
+- **`engine/maple_v4_joint_optimizer.py` (exact formulas):**
+  - **Joint `(k_l, b_l)` exact byte-budget knapsack DP:**
+    `min sum_l w_l * (E_prune(l, k_l) + E_quant(l, k_l, b_l))` subject to `sum_l k_l * params_per_expert * (b_l / 8) <= byte_budget`.
+    Redundant layers automatically pick fewer experts at higher bits (e.g., `40 @ 4-bit`); diverse layers automatically pick more experts at lower bits (e.g., `96 @ 2-bit`) at the exact same file size. Also emits ready-to-use `llama-quantize --tensor-type` flags.
+  - **Fisher/KL-metric Gram matrix:** `s = sqrt(max(F, 0))`, `G_F[e, j] = sum_t <s * v_{t,e}, s * v_{t,j}>`, aligning pruning directly to final next-token KL curvature instead of raw L2.
+  - **Quant-noise-aware robust selector:** `delta_J(j) = (G[j, j] + 2 * sum_{d in D} G[j, d]) - noise_weight * q_err[j]`, dropping fragile outlier experts first at ultra-low bit-widths when a smooth peer covers their direction.
+- **CLI command:** `python engine/maple_v2_cli.py joint-alloc --stats <stats.npz> --budget-gb 3.82 --params-per-expert 7962624 --out-json joint_plan.json`
+- **Q&A (`Say out loud:`):** "Other papers optimize how many experts to keep OR how many bits to use separately. MAPLE v4 solves both together inside one exact dynamic-programming knapsack, weighted by downstream KL sensitivity and per-expert quantization noise."
