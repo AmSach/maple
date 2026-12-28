@@ -122,9 +122,16 @@ def unwrap_shared_basis_mlps(model: nn.Module, device: torch.device, dtype: torc
     from transformers.models.olmoe.modeling_olmoe import OlmoeSparseMoeBlock
     for layer in model.model.layers:
         if isinstance(layer.mlp, SharedBasisMoeWrapper):
-            restored = OlmoeSparseMoeBlock(model.config).to(device=device, dtype=dtype)
-            restored.gate = layer.mlp.gate
+            gate = layer.mlp.gate
+            layer.mlp = None
+            with torch.device("meta"):
+                restored = OlmoeSparseMoeBlock(model.config)
+            restored.gate = gate
+            restored.experts.gate_up_proj = nn.Parameter(torch.empty(0, device=device, dtype=dtype))
+            restored.experts.down_proj = nn.Parameter(torch.empty(0, device=device, dtype=dtype))
             layer.mlp = restored
+    gc.collect()
+    torch.cuda.empty_cache()
 
 
 def collect_layer_io_covs(
