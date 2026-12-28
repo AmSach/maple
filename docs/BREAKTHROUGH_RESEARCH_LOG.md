@@ -36,9 +36,14 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 | `reap_tilted_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `24.78` (`+13.30`) | `42.41` | `18.81` | `1.149` | `66.69%` | `46.72%` (`-15.2`) | MCQ drop (-4.3) |
 | `fn_tilted_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `34.41` (`+22.93`) | `63.23` | `20.31` | `1.018` | `69.42%` | `46.89%` (`-15.0`) | Weak |
 | `maple_v2_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `22.13` (`+10.65`) | `41.51` | `16.96` | `0.922` | `70.68%` | `46.89%` (`-15.0`) | Better PPL, MCQ -4.1 |
+| `maple_resid_c1_r64` | Expert + RRR | `+0.077%` | `32,768`+r64 | `23.34` (`+11.86`) | `42.56` | `16.26` | `0.917` | `70.08%` | `46.58%` (`-15.3`) | Killed linear branch after OOF R^2 proof |
 
 ## Key Diagnostic Discoveries
-1. **Why global (`C=1`) `Tilted Novice` hurts science MCQs (`ARC-E`/`ARC-C` `-7` to `-10` pts across REAP, FN-Prune, and MAPLE v2):**
+1. **Fundamental ceiling of ALL linear replacement proxies (`Tilted Novice`, `Ghost Bank`, `MoNE`):**
+   - Measured exact 2-fold out-of-sample linear predictability `R^2` across **all `1,024` real `OLMoE-1B-7B` experts**:
+     `min = 0.0000 | median = 0.0761 | mean = 0.1494 | p90 = 0.4432 | max = 0.9917`!
+   - **85%-92% of expert signal is genuinely nonlinear SwiGLU.** Linear replacements cannot deliver a 2x-5x breakthrough; `maple_resid_c1_r64` bested `maple_v2_c1_r64` on `domPPL` (`16.26` vs `16.96`) and `KLD` (`0.917` vs `0.922`) but both plateaued far above the `11.48` floor and crushed `ARC-E`/`ARC-C` MCQs to `46.6-46.9%`. Killed remaining redundant 70-min linear runs immediately to pivot onto nonlinear SwiGLU width pruning.
+2. **Why global (`C=1`) `Tilted Novice` hurts science MCQs (`ARC-E`/`ARC-C` `-7` to `-10` pts across REAP, FN-Prune, and MAPLE v2):**
    - `code`, `math`, `prose`, `WT2_1024`, `BoolQ`, and `OpenBookQA` all *improved* with `maple_v2_c1_r64` (`WT2_1024 24.23 -> 22.13`, `code 3.47 -> 3.21`, `KLD 0.980 -> 0.922`).
    - Replacing 32 distinct experts with a single averaged rank-64 linear proxy blurs rare factual discriminators needed for short `ARC-E` / `ARC-C` choices.
 2. **Why `maple_fn_seq_alpha` (`1/v_t` RMSNorm Jacobian) lost to Euclidean `MAPLE v2` (`31.63` vs `24.23`):**
