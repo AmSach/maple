@@ -839,7 +839,13 @@ def main() -> None:
     log_message(f"Loading {args.model_id} in {load_dtype} on {device}...")
 
     tokenizer = AutoTokenizer.from_pretrained(args.model_id, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(args.model_id, dtype=load_dtype, trust_remote_code=True).to(device)
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model_id,
+        dtype=load_dtype,
+        trust_remote_code=True,
+        low_cpu_mem_usage=True,
+        device_map={"": 0},
+    )
     model.eval()
 
     num_experts = int(model.config.num_experts)
