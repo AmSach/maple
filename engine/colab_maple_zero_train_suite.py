@@ -271,8 +271,10 @@ def evaluate_full_benchmark(
     eval_suite: Dict[str, Any],
     teacher_dom_lp: Optional[Dict[str, List[torch.Tensor]]],
     device: torch.device,
+    ppl_batch_size: int = 4,
+    mcq_batch_size: int = 16,
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, List[torch.Tensor]]]]:
-    """Evaluate WT2 PPL, domain PPL/KLD/Top-1, and 6 zero-shot MCQ benchmarks (exact log-likelihood)."""
+    """Evaluate WT2 PPL, domain PPL/KLD/Top-1, and 6 zero-shot MCQ benchmarks (batched for speed)."""
     model.eval()
     start_t = time.time()
 
@@ -283,21 +285,26 @@ def evaluate_full_benchmark(
         tok_sum = 0
         saved: List[torch.Tensor] = []
         with torch.no_grad():
-            for idx, seq in enumerate(wins):
-                inp = torch.tensor([seq], dtype=torch.long, device=device)
-                logits = model(input_ids=inp).logits[0, :-1, :].float()
-                targets = inp[0, 1:]
+            for start_i in range(0, len(wins), ppl_batch_size):
+                batch_wins = wins[start_i : start_i + ppl_batch_size]
+                inp = torch.tensor(batch_wins, dtype=torch.long, device=device)
+                logits = model(input_ids=inp).logits[:, :-1, :].float()
+                targets = inp[:, 1:]
                 log_q = F.log_softmax(logits, dim=-1)
-                nll_sum += float(F.nll_loss(log_q, targets, reduction="sum").item())
-                n_t = int(targets.numel())
-                tok_sum += n_t
-                if t_lps is None:
-                    saved.append(log_q.to(torch.float16).cpu())
-                    top1_sum += n_t
-                else:
-                    lp = t_lps[idx].to(device=device, dtype=torch.float32)
-                    kld_sum += float((torch.exp(lp) * (lp - log_q)).sum().item())
-                    top1_sum += int((lp.argmax(dim=-1) == log_q.argmax(dim=-1)).sum().item())
+                nll_sum += float(
+                    F.nll_loss(log_q.reshape(-1, log_q.shape[-1]), targets.reshape(-1), reduction="sum").item()
+                )
+                tok_sum += int(targets.numel())
+                for b_off in range(len(batch_wins)):
+                    g_idx = start_i + b_off
+                    lq_row = log_q[b_off]
+                    if t_lps is None:
+                        saved.append(lq_row.to(torch.float16).cpu())
+                        top1_sum += int(targets.shape[1])
+                    else:
+                        lp = t_lps[g_idx].to(device=device, dtype=torch.float32)
+                        kld_sum += float((torch.exp(lp) * (lp - lq_row)).sum().item())
+                        top1_sum += int((lp.argmax(dim=-1) == lq_row.argmax(dim=-1)).sum().item())
         mean_nll = nll_sum / max(1, tok_sum)
         return {
             "ppl": round(math.exp(min(mean_nll, 20.0)), 4),
@@ -315,46 +322,60 @@ def evaluate_full_benchmark(
         if teacher_dom_lp is None:
             captured_dom_lp[dname] = saved_lp
 
-    # Batched exact choice-continuation scoring (norm-by-length for multi-token choices).
+    # Cache tokenized MCQ candidates on eval_suite dict so repeat evaluations skip re-tokenizing.
+    tokenized_mcq = eval_suite.get("_tokenized_mcq")
+    if tokenized_mcq is None:
+        tokenized_mcq = {}
+        pad_id = tokenizer.eos_token_id or 0
+        for task_name, items in eval_suite["mcq_tasks"].items():
+            packed: List[Tuple[int, int, int, List[int]]] = []  # (item_idx, choice_idx, prompt_len, full_ids)
+            golds: List[int] = []
+            for item_idx, (prompt, choices, gold) in enumerate(items):
+                p_ids = tokenizer.encode(prompt, add_special_tokens=False)
+                if not p_ids:
+                    golds.append(-1)
+                    continue
+                golds.append(gold)
+                for c_idx, ch in enumerate(choices):
+                    c_ids = tokenizer.encode(ch, add_special_tokens=False) or [pad_id]
+                    packed.append((item_idx, c_idx, len(p_ids), p_ids + c_ids))
+            # Sort by sequence length to eliminate padding waste inside batches.
+            packed.sort(key=lambda row: len(row[3]))
+            tokenized_mcq[task_name] = (packed, golds, len(items))
+        eval_suite["_tokenized_mcq"] = tokenized_mcq
+
+    pad_id = tokenizer.eos_token_id or 0
     mcq_out: Dict[str, float] = {}
     mcq_scores: List[float] = []
     with torch.no_grad():
-        for task_name, items in eval_suite["mcq_tasks"].items():
-            correct = 0
-            for prompt, choices, gold in items:
-                p_ids = tokenizer.encode(prompt, add_special_tokens=False)
-                if not p_ids:
-                    continue
-                seqs: List[List[int]] = []
-                cont_lens: List[int] = []
-                for ch in choices:
-                    c_ids = tokenizer.encode(ch, add_special_tokens=False)
-                    if not c_ids:
-                        c_ids = [tokenizer.eos_token_id or 0]
-                    seqs.append(p_ids + c_ids)
-                    cont_lens.append(len(c_ids))
-                max_len = max(len(s) for s in seqs)
-                pad_id = tokenizer.eos_token_id or 0
-                inp = torch.full((len(seqs), max_len), pad_id, dtype=torch.long, device=device)
-                attn = torch.zeros((len(seqs), max_len), dtype=torch.long, device=device)
-                for b_idx, s in enumerate(seqs):
-                    inp[b_idx, : len(s)] = torch.tensor(s, dtype=torch.long, device=device)
-                    attn[b_idx, : len(s)] = 1
+        for task_name, (packed, golds, num_items) in tokenized_mcq.items():
+            choice_scores: Dict[int, Dict[int, float]] = {}
+            for start_i in range(0, len(packed), mcq_batch_size):
+                chunk = packed[start_i : start_i + mcq_batch_size]
+                max_len = max(len(row[3]) for row in chunk)
+                inp = torch.full((len(chunk), max_len), pad_id, dtype=torch.long, device=device)
+                attn = torch.zeros((len(chunk), max_len), dtype=torch.long, device=device)
+                for b_idx, row in enumerate(chunk):
+                    ids = row[3]
+                    inp[b_idx, : len(ids)] = torch.tensor(ids, dtype=torch.long, device=device)
+                    attn[b_idx, : len(ids)] = 1
                 logits = model(input_ids=inp, attention_mask=attn).logits.float()
                 log_p = F.log_softmax(logits, dim=-1)
-                best_score = -1e30
-                best_idx = 0
-                p_len = len(p_ids)
-                for b_idx, c_len in enumerate(cont_lens):
+                for b_idx, (item_idx, c_idx, p_len, ids) in enumerate(chunk):
+                    c_len = len(ids) - p_len
                     token_lp = log_p[b_idx, p_len - 1 : p_len - 1 + c_len]
                     targets = inp[b_idx, p_len : p_len + c_len]
                     score = float(token_lp.gather(1, targets.unsqueeze(1)).sum().item()) / max(1, c_len)
-                    if score > best_score:
-                        best_score = score
-                        best_idx = b_idx
-                if best_idx == gold:
+                    choice_scores.setdefault(item_idx, {})[c_idx] = score
+            correct = 0
+            for item_idx, gold in enumerate(golds):
+                scores_dict = choice_scores.get(item_idx)
+                if gold < 0 or not scores_dict:
+                    continue
+                pred = max(scores_dict.keys(), key=lambda c: scores_dict[c])
+                if pred == gold:
                     correct += 1
-            acc = round(100.0 * correct / max(1, len(items)), 2)
+            acc = round(100.0 * correct / max(1, num_items), 2)
             mcq_out[task_name] = acc
             mcq_scores.append(acc)
 
@@ -678,8 +699,9 @@ def run_method_build(
     comp_cfg: SequentialCompConfig,
     device: torch.device,
     dtype: torch.dtype,
+    sim_cache: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Build one pruned zero-training model according to `method_spec` (`simultaneous` or `sequential`)."""
+    """Build one pruned zero-training model, reusing cached simultaneous layer stats when available."""
     t0 = time.time()
     restore_model_from_teacher_dict(model, teacher_sd_cpu, num_experts, device, dtype)
     num_layers = len(model.model.layers)
@@ -697,34 +719,44 @@ def run_method_build(
 
     for li in range(num_layers):
         layer = model.model.layers[li]
-        stream_in_cpu = student_h_cpu if sequential else teacher_stream_cpu[li]
+        use_sim_cache = (not sequential) and (sim_cache is not None) and (li in sim_cache["moe_in"])
+        if use_sim_cache:
+            after_attn_cpu = sim_cache["after_attn"][li]
+            moe_in_cpu = sim_cache["moe_in"][li]
+            local_targets_cpu = sim_cache["local_targets"][li]
+            stats = sim_cache["stats"][li]
+            hope_f = sim_cache["hope_f"][li]
+        else:
+            stream_in_cpu = student_h_cpu if sequential else teacher_stream_cpu[li]
+            after_attn_cpu = []
+            moe_in_cpu = []
+            local_targets_cpu = []
+            with torch.no_grad():
+                for s_idx, h_cpu in enumerate(stream_in_cpu):
+                    h_gpu = h_cpu.unsqueeze(0).to(device=device, dtype=dtype)
+                    after_attn, moe_in, full_out = _olmoe_layer_forward_components(layer, h_gpu, cos, sin, causal)
+                    after_attn_cpu.append(after_attn[0].detach().cpu())
+                    moe_in_cpu.append(moe_in[0].detach().cpu())
+                    if target_mode == "local":
+                        local_targets_cpu.append((full_out - after_attn)[0].detach().cpu())
+                    else:
+                        t_next = teacher_stream_cpu[li + 1][s_idx].to(device=device, dtype=torch.float32)
+                        t_res = t_next - after_attn[0].float()
+                        local_targets_cpu.append(t_res.to(torch.float16).cpu())
+            stats, hope_f = _profile_layer_on_inputs(layer, moe_in_cpu, num_experts, top_k, norm_topk, device, dtype)
+            if (not sequential) and (sim_cache is not None):
+                sim_cache["after_attn"][li] = after_attn_cpu
+                sim_cache["moe_in"][li] = moe_in_cpu
+                sim_cache["local_targets"][li] = local_targets_cpu
+                sim_cache["stats"][li] = stats
+                sim_cache["hope_f"][li] = hope_f
 
-        # Step 1: Compute attention residual and MoE norm input for every calibration window.
-        after_attn_cpu: List[torch.Tensor] = []
-        moe_in_cpu: List[torch.Tensor] = []
-        local_targets_cpu: List[torch.Tensor] = []
-        with torch.no_grad():
-            for s_idx, h_cpu in enumerate(stream_in_cpu):
-                h_gpu = h_cpu.unsqueeze(0).to(device=device, dtype=dtype)
-                after_attn, moe_in, full_out = _olmoe_layer_forward_components(layer, h_gpu, cos, sin, causal)
-                after_attn_cpu.append(after_attn[0].detach().cpu())
-                moe_in_cpu.append(moe_in[0].detach().cpu())
-                if target_mode == "local":
-                    local_targets_cpu.append((full_out - after_attn)[0].detach().cpu())
-                else:
-                    t_next = teacher_stream_cpu[li + 1][s_idx].to(device=device, dtype=torch.float32)
-                    t_res = t_next - after_attn[0].float()
-                    local_targets_cpu.append(t_res.to(torch.float16).cpu())
-
-        # Step 2: Profile exact stats on the chosen input stream.
-        stats, hope_f = _profile_layer_on_inputs(layer, moe_in_cpu, num_experts, top_k, norm_topk, device, dtype)
         if selector == "hope_unsigned_slsqp":
             keep_idx = solve_hope_slsqp_qp(hope_f, num_prune=num_experts - target_k, maxiter=200)[0]
         else:
             keep_idx = solve_layer_pruning(stats, target_experts=target_k, method=selector, normalize_passes=False).keep_indices
         keep_maps[li] = keep_idx
 
-        # Step 3: Slice + exact closed-form compensation (folded directly into `down_proj`).
         diag = _compensate_layer_inplace(
             layer=layer,
             moe_inputs_cpu=moe_in_cpu,
@@ -740,7 +772,6 @@ def run_method_build(
         )
         layer_diags.append(diag)
 
-        # Step 4: Advance drifted student hidden stream through the ACTUALLY pruned & compensated layer!
         if sequential and li + 1 < num_layers:
             next_h_cpu: List[torch.Tensor] = []
             with torch.no_grad():
@@ -848,6 +879,7 @@ def main() -> None:
         teacher_stream = _compute_teacher_stream_cpu(model, cal_seqs, device, load_dtype)
         log_message(f"=== CORPUS {corpus_name} ({len(cal_seqs)} seqs, teacher stream {time.time() - t_stream_start:.1f}s) ===")
         report["corpora"][corpus_name] = {}
+        sim_cache: Dict[str, Any] = {"after_attn": {}, "moe_in": {}, "local_targets": {}, "stats": {}, "hope_f": {}}
 
         for mspec in methods:
             mname = mspec["name"]
@@ -864,6 +896,7 @@ def main() -> None:
                 comp_cfg=comp_cfg,
                 device=device,
                 dtype=load_dtype,
+                sim_cache=sim_cache,
             )
             metrics, _ = evaluate_full_benchmark(model, tokenizer, eval_suite, teacher_dom_lp, device)
             entry = {
@@ -876,9 +909,9 @@ def main() -> None:
             log_message(
                 f"  [{corpus_name:5s}] {mname:22s} | WT2={entry['wt2_ppl']:6.2f} | domPPL={entry['avg_dom_ppl']:6.2f} "
                 f"| KLD={entry['avg_dom_kld']:.4f} | Top1={entry['avg_dom_top1']:5.2f}% | MCQ={entry['avg_mcq']:5.2f}% "
-                f"| resDrop={entry['mean_layer_residual_reduction_pct']:5.1f}% | build={entry['build_sec']}s"
+                f"| resDrop={entry['mean_layer_residual_reduction_pct']:5.1f}% | build={entry['build_sec']}s | eval={entry['eval_sec']}s"
             )
-        del teacher_stream
+        del teacher_stream, sim_cache
         gc.collect()
 
     log_message(f"ZERO-TRAINING SUITE COMPLETE -> {report_path}")
