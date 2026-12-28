@@ -271,8 +271,8 @@ def evaluate_full_benchmark(
     eval_suite: Dict[str, Any],
     teacher_dom_lp: Optional[Dict[str, List[torch.Tensor]]],
     device: torch.device,
-    ppl_batch_size: int = 4,
-    mcq_batch_size: int = 16,
+    ppl_batch_size: int = 2,
+    mcq_batch_size: int = 4,
 ) -> Tuple[Dict[str, Any], Optional[Dict[str, List[torch.Tensor]]]]:
     """Evaluate WT2 PPL, domain PPL/KLD/Top-1, and 6 zero-shot MCQ benchmarks (batched for speed)."""
     model.eval()
@@ -666,29 +666,48 @@ def _compensate_layer_inplace(
         return diag
 
 
-def restore_model_from_teacher_dict(
+def save_teacher_layers_to_disk(model: nn.Module, cache_dir: Path) -> List[Path]:
+    """Persist unpruned MoE router/expert tensors per layer to SSD so host RAM stays <4 GiB."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    paths: List[Path] = []
+    for li, layer in enumerate(model.model.layers):
+        layer_path = cache_dir / f"teacher_layer_{li:02d}.pt"
+        torch.save(
+            {
+                "gate_weight": layer.mlp.gate.weight.detach().cpu(),
+                "gate_up_proj": layer.mlp.experts.gate_up_proj.detach().cpu(),
+                "down_proj": layer.mlp.experts.down_proj.detach().cpu(),
+            },
+            layer_path,
+        )
+        paths.append(layer_path)
+    return paths
+
+
+def restore_model_from_disk(
     model: nn.Module,
-    teacher_sd_cpu: Dict[str, torch.Tensor],
+    teacher_layer_paths: Sequence[Path],
     num_experts_orig: int,
     device: torch.device,
     dtype: torch.dtype,
 ) -> None:
-    """Restore pruned layers in-place from CPU teacher state dict without double-allocating GPU VRAM."""
+    """Restore pruned layers in-place from SSD layer files without spiking host RAM or GPU VRAM."""
     with torch.no_grad():
         for li, layer in enumerate(model.model.layers):
-            prefix = f"model.layers.{li}.mlp."
-            layer.mlp.gate.weight = nn.Parameter(teacher_sd_cpu[prefix + "gate.weight"].to(device=device, dtype=dtype).contiguous())
+            blob = torch.load(teacher_layer_paths[li], map_location="cpu", weights_only=True)
+            layer.mlp.gate.weight = nn.Parameter(blob["gate_weight"].to(device=device, dtype=dtype).contiguous())
             layer.mlp.gate.num_experts = num_experts_orig
-            layer.mlp.experts.gate_up_proj = nn.Parameter(teacher_sd_cpu[prefix + "experts.gate_up_proj"].to(device=device, dtype=dtype).contiguous())
-            layer.mlp.experts.down_proj = nn.Parameter(teacher_sd_cpu[prefix + "experts.down_proj"].to(device=device, dtype=dtype).contiguous())
+            layer.mlp.experts.gate_up_proj = nn.Parameter(blob["gate_up_proj"].to(device=device, dtype=dtype).contiguous())
+            layer.mlp.experts.down_proj = nn.Parameter(blob["down_proj"].to(device=device, dtype=dtype).contiguous())
             layer.mlp.experts.num_experts = num_experts_orig
+            del blob
     gc.collect()
     torch.cuda.empty_cache()
 
 
 def run_method_build(
     model: nn.Module,
-    teacher_sd_cpu: Dict[str, torch.Tensor],
+    teacher_layer_paths: Sequence[Path],
     teacher_stream_cpu: List[List[torch.Tensor]],
     cal_seqs: Sequence[Sequence[int]],
     num_experts: int,
@@ -703,7 +722,7 @@ def run_method_build(
 ) -> Dict[str, Any]:
     """Build one pruned zero-training model, reusing cached simultaneous layer stats when available."""
     t0 = time.time()
-    restore_model_from_teacher_dict(model, teacher_sd_cpu, num_experts, device, dtype)
+    restore_model_from_disk(model, teacher_layer_paths, num_experts, device, dtype)
     num_layers = len(model.model.layers)
     seq_len = len(cal_seqs[0])
     cos, sin, causal = _build_position_and_mask(model, seq_len, device, dtype)
@@ -719,13 +738,23 @@ def run_method_build(
 
     for li in range(num_layers):
         layer = model.model.layers[li]
-        use_sim_cache = (not sequential) and (sim_cache is not None) and (li in sim_cache["moe_in"])
+        use_sim_cache = (not sequential) and (sim_cache is not None) and (li in sim_cache["stats"])
         if use_sim_cache:
-            after_attn_cpu = sim_cache["after_attn"][li]
-            moe_in_cpu = sim_cache["moe_in"][li]
-            local_targets_cpu = sim_cache["local_targets"][li]
+            # Reload ONLY the compact stats + recompute activations cleanly (keeps RAM tiny on 12 GB VMs).
             stats = sim_cache["stats"][li]
             hope_f = sim_cache["hope_f"][li]
+            stream_in_cpu = teacher_stream_cpu[li]
+            after_attn_cpu = []
+            moe_in_cpu = []
+            local_targets_cpu = []
+            if comp_mode != "none":
+                with torch.no_grad():
+                    for h_cpu in stream_in_cpu:
+                        h_gpu = h_cpu.unsqueeze(0).to(device=device, dtype=dtype)
+                        after_attn, moe_in, full_out = _olmoe_layer_forward_components(layer, h_gpu, cos, sin, causal)
+                        after_attn_cpu.append(after_attn[0].detach().cpu())
+                        moe_in_cpu.append(moe_in[0].detach().cpu())
+                        local_targets_cpu.append((full_out - after_attn)[0].detach().cpu())
         else:
             stream_in_cpu = student_h_cpu if sequential else teacher_stream_cpu[li]
             after_attn_cpu = []
@@ -745,9 +774,6 @@ def run_method_build(
                         local_targets_cpu.append(t_res.to(torch.float16).cpu())
             stats, hope_f = _profile_layer_on_inputs(layer, moe_in_cpu, num_experts, top_k, norm_topk, device, dtype)
             if (not sequential) and (sim_cache is not None):
-                sim_cache["after_attn"][li] = after_attn_cpu
-                sim_cache["moe_in"][li] = moe_in_cpu
-                sim_cache["local_targets"][li] = local_targets_cpu
                 sim_cache["stats"][li] = stats
                 sim_cache["hope_f"][li] = hope_f
 
@@ -780,6 +806,7 @@ def run_method_build(
                     pruned_mlp = layer.mlp(mi_gpu)[0]
                     next_h_cpu.append((aa_cpu.to(device=device, dtype=dtype) + pruned_mlp).detach().cpu())
             student_h_cpu = next_h_cpu
+        del after_attn_cpu, moe_in_cpu, local_targets_cpu
 
     mean_res_drop = float(np.mean([d.get("residual_reduction_pct", 0.0) for d in layer_diags]))
     return {
@@ -826,13 +853,9 @@ def main() -> None:
     baseline_metrics, teacher_dom_lp = evaluate_full_benchmark(model, tokenizer, eval_suite, None, device)
     log_message(f"BASELINE 64E: WT2={baseline_metrics['wt2_ppl']} | domPPL={baseline_metrics['avg_dom_ppl']} | MCQ={baseline_metrics['avg_mcq']}% {baseline_metrics['mcq']}")
 
-    # Cache ONLY the MoE layer weights we slice/overwrite (`gate.weight`, `gate_up_proj`, `down_proj`) = ~11 GB CPU RAM.
-    teacher_sd_cpu: Dict[str, torch.Tensor] = {}
-    for li, layer in enumerate(model.model.layers):
-        prefix = f"model.layers.{li}.mlp."
-        teacher_sd_cpu[prefix + "gate.weight"] = layer.mlp.gate.weight.detach().cpu().clone()
-        teacher_sd_cpu[prefix + "experts.gate_up_proj"] = layer.mlp.experts.gate_up_proj.detach().cpu().clone()
-        teacher_sd_cpu[prefix + "experts.down_proj"] = layer.mlp.experts.down_proj.detach().cpu().clone()
+    # Cache unpruned MoE weights on local SSD so standard 12 GiB T4 VMs never run out of host RAM.
+    teacher_layer_paths = save_teacher_layers_to_disk(model, out_dir / "teacher_layers")
+    log_message(f"[cache] Saved {len(teacher_layer_paths)} unpruned MoE layer files to SSD")
 
     comp_cfg = SequentialCompConfig(
         alpha_ridge_frac=0.02,
@@ -874,18 +897,18 @@ def main() -> None:
     selected_corpora = [c.strip() for c in args.corpora.split(",") if c.strip()]
     for corpus_name in selected_corpora:
         cal_seqs = corpora[corpus_name]
-        restore_model_from_teacher_dict(model, teacher_sd_cpu, num_experts, device, load_dtype)
+        restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
         t_stream_start = time.time()
         teacher_stream = _compute_teacher_stream_cpu(model, cal_seqs, device, load_dtype)
         log_message(f"=== CORPUS {corpus_name} ({len(cal_seqs)} seqs, teacher stream {time.time() - t_stream_start:.1f}s) ===")
         report["corpora"][corpus_name] = {}
-        sim_cache: Dict[str, Any] = {"after_attn": {}, "moe_in": {}, "local_targets": {}, "stats": {}, "hope_f": {}}
+        sim_cache: Dict[str, Any] = {"stats": {}, "hope_f": {}}
 
         for mspec in methods:
             mname = mspec["name"]
             build_info = run_method_build(
                 model=model,
-                teacher_sd_cpu=teacher_sd_cpu,
+                teacher_layer_paths=teacher_layer_paths,
                 teacher_stream_cpu=teacher_stream,
                 cal_seqs=cal_seqs,
                 num_experts=num_experts,
