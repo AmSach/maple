@@ -1,4 +1,4 @@
-"""CPU unit tests for colab_maple_v4_shortopd_shootout safety guards and math."""
+"""CPU unit tests for colab_maple_v4_shortopd_shootout fused-3D and safety helpers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 ENGINE_DIR = Path(__file__).resolve().parent.parent / "engine"
 if str(ENGINE_DIR) not in sys.path:
@@ -17,74 +16,109 @@ if str(ENGINE_DIR) not in sys.path:
 
 from colab_maple_v4_shortopd_shootout import (
     MaskingRouterWrapper,
-    compute_cached_topk_fkl_loss,
     detect_model_moe_config,
-    run_recovery_stage,
+    find_moe_layers,
+    physically_slice_model_for_recovery,
+    run_recovery_round_exact,
 )
 
 
-def test_detect_model_moe_config_olmoe_and_qwen_keys() -> None:
+class _FakeTopKRouter(nn.Module):
+    def __init__(self, num_experts: int, hidden_dim: int, top_k: int) -> None:
+        super().__init__()
+        self.num_experts = num_experts
+        self.top_k = top_k
+        self.weight = nn.Parameter(torch.randn(num_experts, hidden_dim))
+
+
+class _FakeFusedExperts(nn.Module):
+    def __init__(self, num_experts: int, hidden_dim: int, inter_dim: int) -> None:
+        super().__init__()
+        self.num_experts = num_experts
+        self.gate_up_proj = nn.Parameter(torch.randn(num_experts, 2 * inter_dim, hidden_dim))
+        self.down_proj = nn.Parameter(torch.randn(num_experts, hidden_dim, inter_dim))
+        self.act_fn = nn.SiLU()
+
+
+def test_detect_model_moe_config_olmoe_and_granite_keys() -> None:
     olmoe_stub = SimpleNamespace(
         config=SimpleNamespace(model_type="olmoe", num_experts=64, num_experts_per_tok=8)
     )
-    parsed_olmoe = detect_model_moe_config(olmoe_stub)
-    assert parsed_olmoe == {"num_experts": 64, "top_k": 8, "norm_topk_prob": False}
+    assert detect_model_moe_config(olmoe_stub) == {
+        "num_experts": 64,
+        "top_k": 8,
+        "norm_topk_prob": False,
+        "topk_before_softmax": False,
+    }
 
-    qwen_stub = SimpleNamespace(
-        config=SimpleNamespace(model_type="qwen3_moe", n_routed_experts=128, num_selected_experts=8, norm_topk_prob=True)
+    granite_stub = SimpleNamespace(
+        config=SimpleNamespace(model_type="granitemoe", num_local_experts=40, num_experts_per_tok=8)
     )
-    parsed_qwen = detect_model_moe_config(qwen_stub)
-    assert parsed_qwen == {"num_experts": 128, "top_k": 8, "norm_topk_prob": True}
+    assert detect_model_moe_config(granite_stub) == {
+        "num_experts": 40,
+        "top_k": 8,
+        "norm_topk_prob": True,
+        "topk_before_softmax": True,
+    }
 
 
-def test_masking_router_wrapper_sets_dropped_logits_to_neg_inf() -> None:
-    base_gate = nn.Linear(4, 5, bias=False)
-    wrapper = MaskingRouterWrapper(base_gate)
-    hidden = torch.randn(3, 4)
+def test_masking_router_wrapper_handles_tuple_and_masks_dropped_experts() -> None:
+    base_gate = _FakeTopKRouter(num_experts=5, hidden_dim=4, top_k=2)
+    wrapper = MaskingRouterWrapper(
+        base_gate=base_gate,
+        top_k=2,
+        norm_topk_prob=True,
+        topk_before_softmax=False,
+        returns_tuple=True,
+    )
     wrapper.keep_mask = torch.tensor([True, False, True, False, True])
-    masked_logits = wrapper(hidden)
-    assert torch.isneginf(masked_logits[:, 1]).all()
-    assert torch.isneginf(masked_logits[:, 3]).all()
-    assert torch.isfinite(masked_logits[:, [0, 2, 4]]).all()
+    logits, weights, indices = wrapper(torch.randn(3, 4))
+    assert torch.isneginf(logits[:, 1]).all()
+    assert torch.isneginf(logits[:, 3]).all()
+    assert not ((indices == 1) | (indices == 3)).any()
+    assert torch.allclose(weights.sum(dim=-1), torch.ones(3), atol=1e-5)
 
 
-def test_cached_topk_fkl_matches_exact_full_vocab_when_k_equals_vocab() -> None:
-    torch.manual_seed(0)
-    student_logits = torch.randn(7, 11, requires_grad=True)
-    teacher_logits = torch.randn(7, 11)
-    teacher_lp = F.log_softmax(teacher_logits, dim=-1)
-    topk_lp, topk_idx = torch.topk(teacher_lp, k=11, dim=-1)
+def test_find_and_physically_slice_fused3d_granite_style() -> None:
+    moe_block = nn.Module()
+    moe_block.router = _FakeTopKRouter(num_experts=6, hidden_dim=4, top_k=2)
+    moe_block.experts = _FakeFusedExperts(num_experts=6, hidden_dim=4, inter_dim=3)
+    layer = nn.Module()
+    layer.block_sparse_moe = moe_block
+    fake_model = nn.Module()
+    fake_model.layers = nn.ModuleList([layer])
 
-    approx_fkl, stats = compute_cached_topk_fkl_loss(student_logits, topk_idx, topk_lp, temperature=1.3)
+    handles = find_moe_layers(fake_model, topk_before_softmax=True)
+    assert len(handles) == 1
+    assert handles[0].gate_attr == "router"
+    assert handles[0].experts_style == "fused3d"
 
-    p_ref = F.softmax(teacher_logits / 1.3, dim=-1)
-    log_p_ref = F.log_softmax(teacher_logits / 1.3, dim=-1)
-    log_q_ref = F.log_softmax(student_logits / 1.3, dim=-1)
-    exact_fkl = (p_ref * (log_p_ref - log_q_ref)).sum(dim=-1).mean() * (1.3 ** 2)
-
-    assert torch.allclose(approx_fkl, exact_fkl, atol=1e-5)
-    assert stats["active_tokens"] == 7.0
-    approx_fkl.backward()
-    assert student_logits.grad is not None and torch.isfinite(student_logits.grad).all()
+    orig_e4 = moe_block.experts.down_proj.data[4].clone()
+    physically_slice_model_for_recovery(fake_model, handles, {0: [1, 4]}, torch.device("cpu"))
+    assert moe_block.router.num_experts == 2
+    assert moe_block.experts.num_experts == 2
+    assert moe_block.experts.gate_up_proj.shape == (2, 6, 4)
+    assert torch.equal(moe_block.experts.down_proj.data[1], orig_e4)
 
 
-def test_run_recovery_stage_refuses_self_distillation() -> None:
-    tiny_model = nn.Linear(4, 4)
+def test_run_recovery_round_refuses_self_distillation() -> None:
+    tiny = nn.Linear(4, 4)
     with pytest.raises(ValueError, match="distinct modules"):
-        run_recovery_stage(
-            student=tiny_model,
-            teacher=tiny_model,
-            cached_teacher_topk=None,
+        run_recovery_round_exact(
+            student=tiny,
+            teacher_model_cpu_or_gpu=tiny,
+            teacher_on_gpu=False,
             cal_seqs=[[0, 1]],
             val_seqs=[[0, 1]],
             val_teacher_lp=[],
             steps=1,
+            num_rounds=1,
             on_policy=False,
             rollout_new_tokens=4,
             learning_rate=1e-4,
             reverse_kl_mix=0.0,
-            trainable_mode="trunk",
+            trainable_mode="router+norm",
             eos_token_id=0,
             device=torch.device("cpu"),
-            label="self-distill-guard",
+            label="guard",
         )
