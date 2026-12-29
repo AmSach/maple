@@ -151,42 +151,66 @@ if TRITON_AVAILABLE:
         bits_i32 = (bits_i32 & 0x0F0F) + ((bits_i32 >> 4) & 0x0F0F)
         return (bits_i32 + (bits_i32 >> 8)) & 0x1F
 
+    @triton.autotune(
+        configs=[
+            triton.Config({"BLOCK_R": 4, "BLOCK_G": 16}, num_warps=4),
+            triton.Config({"BLOCK_R": 8, "BLOCK_G": 16}, num_warps=4),
+            triton.Config({"BLOCK_R": 16, "BLOCK_G": 8}, num_warps=4),
+            triton.Config({"BLOCK_R": 8, "BLOCK_G": 32}, num_warps=8),
+            triton.Config({"BLOCK_R": 16, "BLOCK_G": 16}, num_warps=8),
+        ],
+        key=["out_dim", "num_groups", "keep_n"],
+    )
     @triton.jit
     def _flexnm_gemv_kernel(
         x_ptr,          # [in_dim] float16
         vals_ptr,       # [out_dim, num_groups, keep_n] float16 (flat contiguous)
         bm_ptr,         # [out_dim, num_groups] uint16
         y_ptr,          # [out_dim] float16
+        out_dim,
         in_dim,
         num_groups,
         keep_n: tl.constexpr,
-        block_groups: tl.constexpr,
+        BLOCK_R: tl.constexpr,
+        BLOCK_G: tl.constexpr,
     ):
-        row_id = tl.program_id(0)
-        lanes = tl.arange(0, 16)  # 16 lanes per bitmap entry
+        pid_r = tl.program_id(0)
+        rows = pid_r * BLOCK_R + tl.arange(0, BLOCK_R)
+        r_valid = rows < out_dim
+        lanes = tl.arange(0, 16)
         lane_bit = 1 << lanes
         prefix_mask = lane_bit - 1
 
-        acc = tl.zeros((), dtype=tl.float32)
-        row_bm_base = row_id * num_groups
+        acc = tl.zeros((BLOCK_R,), dtype=tl.float32)
+        row_bm_base = rows * num_groups
         row_val_base = row_bm_base * keep_n
 
-        for g0 in range(0, num_groups, block_groups):
-            gs = g0 + tl.arange(0, block_groups)
+        for g0 in range(0, num_groups, BLOCK_G):
+            gs = g0 + tl.arange(0, BLOCK_G)
             g_valid = gs < num_groups
-            bm_u16 = tl.load(bm_ptr + row_bm_base + gs, mask=g_valid, other=0)
-            bm_i32 = bm_u16.to(tl.int32)[:, None]  # [block_groups, 1]
 
-            is_kept = (bm_i32 & lane_bit[None, :]) != 0
-            slot_rank = _swar_popcount16(bm_i32 & prefix_mask[None, :])
-            val_offset = row_val_base + gs[:, None] * keep_n + slot_rank
-            w_tile = tl.load(vals_ptr + val_offset, mask=g_valid[:, None] & is_kept, other=0.0).to(tl.float32)
-
+            # Load x once for all BLOCK_R rows in this tile
             x_offset = gs[:, None] * 16 + lanes[None, :]
-            x_tile = tl.load(x_ptr + x_offset, mask=g_valid[:, None] & is_kept, other=0.0).to(tl.float32)
-            acc += tl.sum(w_tile * x_tile)
+            x_tile = tl.load(x_ptr + x_offset, mask=g_valid[:, None], other=0.0).to(tl.float32)
 
-        tl.store(y_ptr + row_id, acc.to(tl.float16))
+            # Load bitmaps [BLOCK_R, BLOCK_G]
+            bm_offset = row_bm_base[:, None] + gs[None, :]
+            rg_valid = r_valid[:, None] & g_valid[None, :]
+            bm_u16 = tl.load(bm_ptr + bm_offset, mask=rg_valid, other=0)
+            bm_i32 = bm_u16.to(tl.int32)[:, :, None]  # [BLOCK_R, BLOCK_G, 1]
+
+            is_kept = (bm_i32 & lane_bit[None, None, :]) != 0
+            slot_rank = _swar_popcount16(bm_i32 & prefix_mask[None, None, :])
+            val_offset = row_val_base[:, None, None] + gs[None, :, None] * keep_n + slot_rank
+            w_tile = tl.load(
+                vals_ptr + val_offset,
+                mask=rg_valid[:, :, None] & is_kept,
+                other=0.0,
+            ).to(tl.float32)
+
+            acc += tl.sum(tl.sum(w_tile * x_tile[None, :, :], axis=2), axis=1)
+
+        tl.store(y_ptr + rows, acc.to(tl.float16), mask=r_valid)
 
 
 def flexnm_gemv_triton(
@@ -204,15 +228,16 @@ def flexnm_gemv_triton(
 
     num_groups = packed.in_dim // 16
     y_out = torch.empty((packed.out_dim,), dtype=torch.float16, device=x_vec.device)
-    _flexnm_gemv_kernel[(packed.out_dim,)](
+    grid = lambda meta: (triton.cdiv(packed.out_dim, meta["BLOCK_R"]),)
+    _flexnm_gemv_kernel[grid](
         x_1d,
         packed.values,
         packed.bitmaps,
         y_out,
+        packed.out_dim,
         packed.in_dim,
         num_groups,
         keep_n=packed.keep_n,
-        block_groups=block_groups,
     )
     return y_out if squeeze_out else y_out.unsqueeze(0)
 
