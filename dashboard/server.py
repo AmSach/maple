@@ -23,9 +23,23 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOGS_ROOT = REPO_ROOT / "logs"
 DASH_DIR = Path(__file__).resolve().parent
-DEFAULT_COLAB_LOG = Path(
-    r"C:\Users\amans\.gemini\antigravity\brain\f69fd820-9ba5-4334-a46d-8679910473a6\scratch\maple_10x_v4.log"
+DEFAULT_COLAB_LOG_DIR = Path(
+    r"C:\Users\amans\.gemini\antigravity\brain\f69fd820-9ba5-4334-a46d-8679910473a6\scratch"
 )
+DEFAULT_COLAB_LOG = DEFAULT_COLAB_LOG_DIR / "maple_10x_v4.log"
+
+
+def _resolve_latest_colab_log(configured_path: Path) -> Path:
+    """Return newest `maple_10x_v*.log` in configured directory (or fallback to exact path)."""
+    parent = configured_path.parent
+    if not parent.exists():
+        return configured_path
+    candidates = sorted(
+        parent.glob("maple_10x_v*.log"),
+        key=lambda item: item.stat().st_mtime,
+        reverse=True,
+    )
+    return candidates[0] if candidates else configured_path
 
 _CACHE_LOCK = threading.Lock()
 _NPZ_CACHE: Dict[str, Any] = {}
@@ -500,13 +514,14 @@ def build_state_payload(colab_log_path: Path) -> Dict[str, Any]:
     """Assemble full real-time telemetry state JSON."""
     baseline, runs = _collect_all_runs()
     kernel_bench = _load_json_if_exists(LOGS_ROOT / "olmoe_all_ratios" / "flexnm_v2_cuda_bench.json") or {}
+    active_log = _resolve_latest_colab_log(colab_log_path) if colab_log_path == DEFAULT_COLAB_LOG else colab_log_path
     return {
         "server_time_utc": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
         "model_id": "allenai/OLMoE-1B-7B-0125-Instruct",
         "baseline": baseline,
         "runs": runs,
         "kernel_bench": kernel_bench,
-        "live_log": _parse_colab_log(colab_log_path),
+        "live_log": _parse_colab_log(active_log),
         "network": _load_exact_network_stats(),
     }
 

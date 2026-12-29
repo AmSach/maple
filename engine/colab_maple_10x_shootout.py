@@ -60,6 +60,7 @@ from maple_flexbit_spq import (
 )
 from maple_flexnm_plus import apply_maple_flexnm_plus_layer
 from maple_gptq_awq import apply_maple_gptq_awq_layer
+from maple_ldlq_vq import apply_maple_ldlq_vq_layer
 from maple_seq_compensate import SequentialCompConfig
 from maple_spqr_moe import apply_maple_spqr_moe_layer, compute_spqr_effective_bpw
 from maple_v2_solver import solve_layer_pruning
@@ -94,13 +95,21 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "flexbit_safe_3_55bpw", "kind": "flexbit", "space": "safe", "budget_bpw": 3.55, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 3.55},
         {"name": "flexbit_hubrob_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 2.25},
     ]
+    w_vq = [
+        {"name": "ldlq_vq4d_256_rht", "kind": "ldlq_vq", "scheme": "vq4d_256", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
+        {"name": "ldlq_vq2d_64_rht", "kind": "ldlq_vq", "scheme": "vq2d_64", "gs": 64, "rht": True, "smooth": True, "bpw_label": 3.25},
+        {"name": "ldlq_nf2_rht", "kind": "ldlq_vq", "scheme": "nf2", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
+        {"name": "ldlq_vq4d_64_rht", "kind": "ldlq_vq", "scheme": "vq4d_64", "gs": 64, "rht": True, "smooth": True, "bpw_label": 1.75},
+    ]
     if wave == "8bpw":
         return w8
     if wave == "4bpw":
         return w4
     if wave == "2_3bpw":
         return w23
-    return w8 + w4 + w23
+    if wave == "vq":
+        return w_vq
+    return w8 + w4 + w23 + w_vq
 
 
 def _compute_or_load_teacher_dom_lp(
@@ -173,7 +182,7 @@ def main() -> None:
         "--reuse-baseline-json",
         default="/content/maple_all_ratios/all_ratios_reasoning_gate.json",
     )
-    parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "all"], default="all")
+    parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "vq", "all"], default="all")
     parser.add_argument("--with-reasoning", action="store_true")
     parser.add_argument("--with-router-fkl", action="store_true")
     parser.add_argument("--resume", action="store_true")
@@ -388,6 +397,21 @@ def main() -> None:
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 realized_layer_bpws.append(float(spec["bpw_label"]))
+            elif spec["kind"] == "ldlq_vq":
+                vq_diag = apply_maple_ldlq_vq_layer(
+                    layer,
+                    mi_l,
+                    num_experts=num_experts,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    scheme_name=str(spec["scheme"]),
+                    group_size=int(spec["gs"]),
+                    use_rht=bool(spec.get("rht", True)),
+                    use_smooth_swiglu=bool(spec.get("smooth", True)),
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(vq_diag["effective_bpw"]))
             elif spec["kind"] == "spqr":
                 sp_diag = apply_maple_spqr_moe_layer(
                     layer,
@@ -504,7 +528,9 @@ def main() -> None:
                         s_used = state_spaces[sp_name]
                         s_plan, alloc_s = solve_flexbit_spq_allocation(
                             curve_cache[sp_name], states=s_used, budget_bpw_total=float(best_spec["budget_bpw"]),
-                            num_layers=num_layers, experts_per_layer=num_experts, min_kept_per_layer=top_k,
+                            num_layers=num_layers, experts_per_layer=num_experts,
+                            min_kept_per_layer=int(best_spec.get("min_kept", top_k)),
+                            hub_robust=bool(best_spec.get("hub_robust", False)),
                         )
                     for li in range(num_layers):
                         layer = model.model.layers[li]
@@ -526,6 +552,13 @@ def main() -> None:
                                 layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
                                 bits=int(best_spec["bits"]), group_size=int(best_spec["gs"]), mode=str(best_spec["mode"]),
                                 use_fwht=bool(best_spec.get("fwht", False)), use_smooth_swiglu=bool(best_spec.get("smooth", False)),
+                            )
+                        elif best_spec["kind"] == "ldlq_vq":
+                            apply_maple_ldlq_vq_layer(
+                                layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
+                                scheme_name=str(best_spec["scheme"]), group_size=int(best_spec["gs"]),
+                                use_rht=bool(best_spec.get("rht", True)),
+                                use_smooth_swiglu=bool(best_spec.get("smooth", True)),
                             )
                         elif best_spec["kind"] == "spqr":
                             apply_maple_spqr_moe_layer(
