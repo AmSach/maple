@@ -95,3 +95,19 @@ All three sparse-expert/N:M candidates cleared the 2x-5x error-reduction bar on 
    - Finish `maple_flexnm_7_16_rw` (`g^2` router-weighted `SparseGPT` + refresh on `7:16` bitmap, targeting `WT2_1024 ~ 14.5-15.5`, `MCQ ~ 59%+`) and `maple_flexnm_3_8_rw` (`43.75%` total FP16+bitmap bytes!) once higher-VRAM Colab runtimes (`A100`/`L4`/`T4-HM`) open up.
    - Build a benchmarked packed `7:16` bitmap CUDA/Triton kernel (plus custom `llama.cpp`/GGUF loader path or `vLLM` Marlin `2:4` export) and scale winners to `Qwen3-30B-A3B`, `Qwen4-35B-A3B`, `Gemma-4-26B-A4B`, and `gpt-oss-20b`.
    - Test `MAPLE-GateLS` + `FlexE` on dense `32E` for users who specifically need stock dense GGUF checkpoints without sparse kernels.
+
+## External Literature Reference (Different 8-Task Harness - Do NOT Mix Raw!)
+
+Verified verbatim from `arXiv:2611.27759` (*DPMA: Learning to Compress Mixture-of-Experts Models*, Irureta et al., Nov 20, 2026; Table 5 & Table 10). Uncompressed `OLMoE-1B-7B` = **`65.3%`** across 8 MCQs (random = `34.38%`). `DPMA` keeps model weights frozen and runs **gradient descent** over `20,480` routing/merge/absorb coefficients (`3.8 h` per ratio on an `L40S` GPU). *(Correction: `55.5%` in Table 5 is `Qwen1.5-MoE-A2.7B` at `50%`, NOT `OLMoE-1B-7B`.)*
+
+| Method (`arXiv:2611.27759` Table 5, `OLMoE-1B-7B`) | `25%` rm (`48E`) | `40%` rm | `50%` rm (`32E`) | `60%` rm | `75%` rm (`16E`) | Mean |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Frequency` | `54.5%` | `45.5%` | `41.3%` | `36.5%` | `33.9%` | `42.3%` |
+| `REAP` | **`58.8%`** | `49.7%` | `44.7%` | `39.1%` | `33.7%` | `45.2%` |
+| `DiEP` | `54.4%` | `45.5%` | `41.4%` | `37.6%` | `34.8%` | `42.8%` |
+| `M-SMoE` | `49.2%` | `41.0%` | `36.4%` | `34.5%` | `34.2%` | `39.1%` |
+| `HC-SMoE` | `58.0%` | `50.2%` | `45.1%` | `41.1%` | `36.4%` | `46.2%` |
+| `DPMA hard` (grad, `3.8h L40S`) | `57.1%` | `51.5%` | `46.8%` | `43.0%` | `38.9%` | `47.4%` |
+| `DPMA soft` (grad, `3.8h L40S`) | `57.9%` | **`52.1%`** | **`46.9%`** | **`43.5%`** | **`39.5%`** | **`48.0%`** |
+
+Key insight from Table 7 of `arXiv:2611.27759`: on `OLMoE-1B-7B`, `DPMA` assigns `41%-46%` of dropped experts to **Absorb** and `33%-44%` to **Merge+Absorb**. Our `engine/colab_maple_all_ratios_shootout.py` tests `DPMA` on our **exact same harness** (plus `PIQA`, `MMLU`, `GSM8K` CoT, `HumanEval`, and repetition loop rate) across all compression ratios (`75% / 50% / 37.5% / 25%` FP16 + `1.95-4.25 bpw` quantized) against `MAPLE-Elastic` (global cross-layer DP + `n:16` + quant) and zero-backprop `MAPLE-Absorb`.
