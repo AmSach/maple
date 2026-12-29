@@ -91,6 +91,8 @@ def _load_exact_network_stats() -> Dict[str, Any]:
     mixed_curves_path = LOGS_ROOT / "olmoe_10x" / "curves_mixed.npz"
 
     layers_out: List[Dict[str, Any]] = []
+    all_counts: List[float] = []
+    all_reap: List[float] = []
     global_dense_curves: Optional[np.ndarray] = None
     global_mixed_curves: Optional[np.ndarray] = None
 
@@ -152,6 +154,8 @@ def _load_exact_network_stats() -> Dict[str, Any]:
                         "mc": mixed_c,
                     }
                 )
+                all_counts.append(float(counts[eid]))
+                all_reap.append(float(reap_mass[eid]))
 
             # Real non-flat layer metrics from curves_dense.npz:
             # 1) peak_share: max single-expert fraction of layer INT2 error (reveals super-hubs L01-L03, L08-L09!)
@@ -173,6 +177,37 @@ def _load_exact_network_stats() -> Dict[str, Any]:
                 }
             )
 
+    # Compute real 1024-expert Lorenz curves, Gini indices, and routing histogram bins.
+    def _lorenz_and_gini(values: List[float], steps: int = 32) -> Tuple[List[List[float]], float]:
+        if not values:
+            return [], 0.0
+        arr = np.sort(np.maximum(np.asarray(values, dtype=np.float64), 0.0))
+        total = float(arr.sum())
+        if total <= 1e-12:
+            return [[0.0, 0.0], [1.0, 1.0]], 0.0
+        cum = np.concatenate(([0.0], np.cumsum(arr) / total))
+        n_items = len(arr)
+        idx = np.linspace(0, n_items, steps + 1).astype(int)
+        curve = [[round(float(i / n_items), 4), round(float(cum[i]), 4)] for i in idx]
+        area = float(np.trapezoid(cum, dx=1.0 / n_items)) if hasattr(np, "trapezoid") else float(np.trapz(cum, dx=1.0 / n_items))
+        return curve, round(max(0.0, min(1.0, 1.0 - 2.0 * area)), 3)
+
+    lorenz_cnt, gini_cnt = _lorenz_and_gini(all_counts)
+    lorenz_reap, gini_reap = _lorenz_and_gini(all_reap)
+    hist_counts: List[Dict[str, Any]] = []
+    if all_counts:
+        cnt_arr = np.asarray(all_counts, dtype=np.float64)
+        bin_edges = np.linspace(0.0, float(cnt_arr.max()), 15)
+        freqs, _ = np.histogram(cnt_arr, bins=bin_edges)
+        for bi in range(len(freqs)):
+            hist_counts.append(
+                {
+                    "lo": int(round(bin_edges[bi])),
+                    "hi": int(round(bin_edges[bi + 1])),
+                    "n": int(freqs[bi]),
+                }
+            )
+
     payload = {
         "num_layers": len(layers_out),
         "num_experts": 64 if not layers_out else len(layers_out[0]["experts"]),
@@ -180,11 +215,51 @@ def _load_exact_network_stats() -> Dict[str, Any]:
         "has_mixed_curves": global_mixed_curves is not None,
         "dense_curve_labels": ["INT2", "INT3", "INT4", "FP8", "FP16"],
         "mixed_curve_labels": ["Drop", "4:16+I4", "7:16+I4", "I3", "I4", "FP8"],
+        "lorenz": {
+            "counts": lorenz_cnt,
+            "gini_counts": gini_cnt,
+            "reap": lorenz_reap,
+            "gini_reap": gini_reap,
+        },
+        "hist_counts": hist_counts,
         "layers": layers_out,
     }
     with _CACHE_LOCK:
         _NPZ_CACHE[cache_key] = payload
     return payload
+
+
+def _load_gram_matrix(layer_idx: int) -> Dict[str, Any]:
+    """Return cached 64x64 cosine similarity matrix for one OLMoE layer from exact_stats.npz."""
+    safe_idx = max(0, min(15, int(layer_idx)))
+    cache_key = f"gram_L{safe_idx}"
+    with _CACHE_LOCK:
+        if cache_key in _NPZ_CACHE:
+            return _NPZ_CACHE[cache_key]
+
+    stats_path = LOGS_ROOT / "olmoe_shootout_v3" / "exact_stats.npz"
+    if not stats_path.exists():
+        return {"layer": safe_idx, "size": 0, "matrix": []}
+
+    raw = np.load(stats_path)
+    key = f"L{safe_idx}_gram"
+    if key not in raw:
+        return {"layer": safe_idx, "size": 0, "matrix": []}
+    gram = raw[key][0].astype(np.float64)
+    diag = np.sqrt(np.maximum(np.diag(gram), 1e-18))
+    cos_mat = np.clip(gram / (diag[:, None] * diag[None, :]), -1.0, 1.0)
+    np.fill_diagonal(cos_mat, 1.0)
+    off = cos_mat[np.triu_indices(cos_mat.shape[0], k=1)]
+    out = {
+        "layer": safe_idx,
+        "size": int(cos_mat.shape[0]),
+        "max_offdiag": round(float(off.max()), 3),
+        "mean_offdiag": round(float(off.mean()), 3),
+        "matrix": [[round(float(v), 2) for v in row] for row in cos_mat],
+    }
+    with _CACHE_LOCK:
+        _NPZ_CACHE[cache_key] = out
+    return out
 
 
 def _parse_colab_log(log_path: Path) -> Dict[str, Any]:
@@ -288,21 +363,40 @@ def _collect_all_runs() -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         if not blob:
             continue
         base_obj = blob.get("baseline")
-        if isinstance(base_obj, dict) and base_obj.get("extended"):
-            ext = base_obj["extended"]
-            baseline.update(
-                {
-                    "wt2_1024": _safe_num(base_obj.get("wt2_1024")) or baseline["wt2_1024"],
-                    "avg_dom_ppl": _safe_num(base_obj.get("avg_dom_ppl")) or baseline["avg_dom_ppl"],
-                    "avg_mcq": _safe_num(base_obj.get("avg_mcq")) or baseline["avg_mcq"],
-                    "piqa_pct": _safe_num(ext.get("piqa_pct")),
-                    "mmlu_pct": _safe_num(ext.get("mmlu_pct")),
-                    "gsm8k_pct": _safe_num(ext.get("gsm8k_pct")),
-                    "gsm8k_loop_pct": _safe_num(ext.get("gsm8k_loop_pct")),
-                    "humaneval_pct": _safe_num(ext.get("humaneval_pct")),
-                    "prompt_loop_pct": _safe_num(ext.get("prompt_loop_pct")),
-                }
-            )
+        if isinstance(base_obj, dict):
+            b_dom = base_obj.get("domains") or {}
+            b_mcq = base_obj.get("mcq") or {}
+            if b_mcq and not baseline.get("mcq"):
+                baseline["mcq"] = {str(k): _safe_num(v) for k, v in b_mcq.items()}
+            if b_dom and not baseline.get("code_ppl"):
+                baseline.update(
+                    {
+                        "code_ppl": _safe_num((b_dom.get("code") or {}).get("ppl")),
+                        "math_ppl": _safe_num((b_dom.get("math") or {}).get("ppl")),
+                        "prose_ppl": _safe_num((b_dom.get("prose") or {}).get("ppl")),
+                        "code_kld": 0.0,
+                        "math_kld": 0.0,
+                        "prose_kld": 0.0,
+                        "code_top1": 100.0,
+                        "math_top1": 100.0,
+                        "prose_top1": 100.0,
+                    }
+                )
+            if base_obj.get("extended"):
+                ext = base_obj["extended"]
+                baseline.update(
+                    {
+                        "wt2_1024": _safe_num(base_obj.get("wt2_1024")) or baseline["wt2_1024"],
+                        "avg_dom_ppl": _safe_num(base_obj.get("avg_dom_ppl")) or baseline["avg_dom_ppl"],
+                        "avg_mcq": _safe_num(base_obj.get("avg_mcq")) or baseline["avg_mcq"],
+                        "piqa_pct": _safe_num(ext.get("piqa_pct")),
+                        "mmlu_pct": _safe_num(ext.get("mmlu_pct")),
+                        "gsm8k_pct": _safe_num(ext.get("gsm8k_pct")),
+                        "gsm8k_loop_pct": _safe_num(ext.get("gsm8k_loop_pct")),
+                        "humaneval_pct": _safe_num(ext.get("humaneval_pct")),
+                        "prompt_loop_pct": _safe_num(ext.get("prompt_loop_pct")),
+                    }
+                )
         for row in blob.get("results", []):
             name = str(row.get("name", "unknown"))
             kind = str(row.get("kind", "unknown"))
@@ -325,6 +419,8 @@ def _collect_all_runs() -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
                 top1_val = None
 
             doms = row.get("domains") or {}
+            mcq_raw = row.get("mcq") or {}
+            no_kld = kld_val is None
             runs_by_name[name] = {
                 "name": name,
                 "source": src_id,
@@ -345,8 +441,15 @@ def _collect_all_runs() -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
                 "code_ppl": _safe_num((doms.get("code") or {}).get("ppl")),
                 "math_ppl": _safe_num((doms.get("math") or {}).get("ppl")),
                 "prose_ppl": _safe_num((doms.get("prose") or {}).get("ppl")),
+                "code_kld": None if no_kld else _safe_num((doms.get("code") or {}).get("kld")),
+                "math_kld": None if no_kld else _safe_num((doms.get("math") or {}).get("kld")),
+                "prose_kld": None if no_kld else _safe_num((doms.get("prose") or {}).get("kld")),
+                "code_top1": None if no_kld else _safe_num((doms.get("code") or {}).get("top1_pct")),
+                "math_top1": None if no_kld else _safe_num((doms.get("math") or {}).get("top1_pct")),
+                "prose_top1": None if no_kld else _safe_num((doms.get("prose") or {}).get("top1_pct")),
                 "kld": kld_val,
                 "top1_pct": top1_val,
+                "mcq": {str(k): _safe_num(v) for k, v in mcq_raw.items()},
                 "avg_mcq": _safe_num(row.get("avg_mcq")),
                 "piqa_pct": _safe_num(ext.get("piqa_pct")),
                 "mmlu_pct": _safe_num(ext.get("mmlu_pct")),
@@ -404,6 +507,20 @@ def make_handler(colab_log_path: Path) -> type[http.server.BaseHTTPRequestHandle
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if clean_path == "/api/gram":
+                layer_q = 0
+                if "?" in self.path:
+                    m = re.search(r"layer=(\d+)", self.path)
+                    if m:
+                        layer_q = int(m.group(1))
+                body = json.dumps(_load_gram_matrix(layer_q)).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=60")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
