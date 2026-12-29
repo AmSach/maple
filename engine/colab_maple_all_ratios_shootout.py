@@ -234,8 +234,8 @@ def main() -> None:
 
     tokenizer = AutoTokenizer.from_pretrained(args.model_id, trust_remote_code=True)
     model = AutoModelForCausalLM.from_pretrained(
-        args.model_id, dtype=load_dtype, trust_remote_code=True, low_cpu_mem_usage=True, device_map={"": 0}
-    )
+        args.model_id, dtype=load_dtype, trust_remote_code=True, low_cpu_mem_usage=True
+    ).to(device)
     model.eval()
     num_layers = len(model.model.layers)
     num_experts = int(model.config.num_experts)
