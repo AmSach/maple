@@ -51,6 +51,7 @@ from colab_maple_zero_train_suite import (
 )
 from maple_flexbit_spq import (
     FLEXBIT_DENSE_STATES,
+    FLEXBIT_SAFE_STATES,
     SPQ_MIXED_STATES,
     FlexBitState,
     apply_flexbit_spq_layer,
@@ -86,9 +87,12 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "gptq_awq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 2.2813},
         {"name": "smooth_fwht_gptq_int2", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 2.2813},
         {"name": "spqr_int2_1_0pct_fwht", "kind": "spqr", "bits": 2, "gs": 64, "outlier_frac": 0.01, "fwht": True, "smooth": True},
-        {"name": "flexbit_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "bpw_label": 2.25},
-        {"name": "spq_mixed_2_25bpw", "kind": "flexbit", "space": "mixed", "budget_bpw": 2.25, "fwht": False, "bpw_label": 2.25},
-        {"name": "flexbit_1_75bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 1.75, "fwht": True, "bpw_label": 1.75},
+        # Post-fix (5606804 additive += SpQR residual + 51104ac hub-robust FlexBit >=INT3):
+        {"name": "spqr_fix_int3_0_5pct_fwht", "kind": "spqr", "bits": 3, "gs": 64, "outlier_frac": 0.005, "fwht": True, "smooth": True},
+        {"name": "spqr_fix_int2_1_0pct_fwht", "kind": "spqr", "bits": 2, "gs": 64, "outlier_frac": 0.01, "fwht": True, "smooth": True},
+        {"name": "flexbit_hubrob_3_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 3.25, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 3.25},
+        {"name": "flexbit_safe_3_55bpw", "kind": "flexbit", "space": "safe", "budget_bpw": 3.55, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 3.55},
+        {"name": "flexbit_hubrob_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 2.25},
     ]
     if wave == "8bpw":
         return w8
@@ -256,10 +260,18 @@ def main() -> None:
     curve_cache: Dict[str, np.ndarray] = {}
     state_spaces: Dict[str, Sequence[FlexBitState]] = {
         "dense": FLEXBIT_DENSE_STATES,
+        "safe": FLEXBIT_SAFE_STATES,
         "mixed": SPQ_MIXED_STATES,
     }
     needed_spaces = {str(s["space"]) for s in active_specs if s["kind"] == "flexbit"}
     for sp_name in sorted(needed_spaces):
+        if sp_name == "safe":
+            dense_file = out_dir / "curves_dense.npz"
+            if dense_file.exists():
+                arr = np.load(dense_file)["curves"][:, 2:]
+                curve_cache["safe"] = arr
+                log_message(f"Derived curves[safe] shape={arr.shape} from cached {dense_file}")
+                continue
         curve_file = out_dir / f"curves_{sp_name}.npz"
         if curve_file.exists():
             arr = np.load(curve_file)["curves"]
@@ -329,7 +341,8 @@ def main() -> None:
                 budget_bpw_total=float(spec["budget_bpw"]),
                 num_layers=num_layers,
                 experts_per_layer=num_experts,
-                min_kept_per_layer=top_k,
+                min_kept_per_layer=int(spec.get("min_kept", top_k)),
+                hub_robust=bool(spec.get("hub_robust", False)),
             )
 
         realized_layer_bpws: List[float] = []

@@ -112,6 +112,7 @@ Verified end-to-end on `allenai/OLMoE-1B-7B-0125-Instruct` (`all_ratios_reasonin
 | `flexbit_3_25bpw` *(Simulated: FlexBit DP allowing drop/INT2/INT3/INT4/FP8)* | `3.250` (`20.3%`) | `15.7595` | `11.2361` | `58.97%` | `76.00%` | `45.03%` | `50.0%` | `5.0%` | `36.67%` | `12.5%` | `411.7s` |
 | `gptq_awq_int2_64e_g64` *(Simulated Uniform Quant Baseline: router-weighted g^2 GPTQ+AWQ INT2, zero pruning)* | `2.281` (`14.3%`) | `24.1891` | `15.5554` | `53.89%` | `78.67%` | `40.94%` | `17.5%` | `2.5%` | `33.33%` | `12.5%` | `437.3s` |
 | `smooth_fwht_gptq_int2` *(Simulated: SmoothSwiGLU + FWHT + g^2 GPTQ+AWQ INT2, zero extra bytes)* | `2.281` (`14.3%`) | `21.3978` | `14.9338` | `55.45%` | `74.67%` | `42.69%` | `25.0%` | `5.0%` | `33.33%` | `0.0%` | `472.7s` |
+| `spqr_int2_1_0pct_fwht` *(Simulated, pre-`5606804` overwrite bug: SpQR 1% FP16 outliers + FWHT INT2)* | `2.617` (`16.4%`) | `21.1438` | `14.2290` | `55.05%` | `73.33%` | `32.16%` | `32.5%` | `2.5%` | `30.00%` | `25.0%` | `494.1s` |
 
 Key finding (honest baseline framing):
 - **`fp8_e4m3_64e_g64` is a standard hardware reference baseline (FP8 cast, NOT a novel MAPLE algorithm):** `WT2_1024=11.5087`, `KLD=0.0099`, `Top-1=96.55%`, `code Top-1=98.63%`, `6-MCQ=63.05%` (vs unpruned `61.89%`), `MMLU=56.73%`, `PIQA=77.33%`, `GSM8K=55.0%`, `HumanEval=43.33%`, `prompt_loop=0.0%`. This sets the realistic 8-bit hardware floor: `50%`-sparse pruning (`32E` or `7:16`) cannot beat standard `FP8` at ~`8.0-8.25 bpw`.
