@@ -85,3 +85,21 @@ def test_spqr_layer_wrapper_runs_cleanly() -> None:
     # Toy in_dim=64 adds 32/64=0.5 bpw row-ptr overhead (on real in_dim=2048 it is 0.0156 bpw -> ~3.63 bpw).
     assert diag["effective_bpw"] < 4.2
     assert diag["relative_output_mse"] < 0.35
+
+
+def test_spqr_fwht_additive_beats_plain_fwht_gptq() -> None:
+    torch.manual_seed(29)
+    x = torch.randn(256, 64)
+    hess = (x.T @ x) / 256.0
+    w = torch.randn(32, 64) * 0.1
+    w[1, 7] = 8.0
+    w[9, 19] = -7.5
+    w[15, 50] = 9.0
+
+    w_plain, n0 = apply_spqr_matrix(w, hess, bits=3, group_size=64, outlier_frac=0.0, use_fwht=True)
+    w_spqr, n1 = apply_spqr_matrix(w, hess, bits=3, group_size=64, outlier_frac=0.01, use_fwht=True)
+    assert n0 == 0 and n1 > 0
+    y_ref = x @ w.T
+    mse_plain = float((y_ref - x @ w_plain.T).pow(2).mean().item())
+    mse_spqr = float((y_ref - x @ w_spqr.T).pow(2).mean().item())
+    assert mse_spqr < mse_plain * 0.5

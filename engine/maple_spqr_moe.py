@@ -139,10 +139,11 @@ def apply_spqr_matrix(
         preserve_exact_zeros=(num_outliers == 0),
     ).float()
 
-    # Step 3: Restore exact FP16 outlier values at preserved coordinates.
+    # Step 3: Add exact FP16 sparse residual onto base matrix (matches runtime y = Q_base(x) + W_sparse @ x).
+    # Using += preserves rotated quantization error-feedback carried at outlier slots instead of overwriting it.
     if outlier_idx is not None:
         w_out = w_q.reshape(-1).clone()
-        w_out[outlier_idx] = w_orig_fp16_flat[outlier_idx]
+        w_out[outlier_idx] += w_orig_fp16_flat[outlier_idx]
         return w_out.view(out_dim, in_dim).to(orig_dtype), num_outliers
     return w_q.to(orig_dtype), 0
 
@@ -299,7 +300,8 @@ def apply_maple_spqr_moe_layer(
             w_gu_q = gu_q_batch[idx]
             if out_idx is not None:
                 flat = w_gu_q.reshape(-1).clone()
-                flat[out_idx] = w_fp16_flat[out_idx]
+                # Additive CSR residual: preserves GPTQ/FWHT error feedback at outlier coordinates.
+                flat[out_idx] += w_fp16_flat[out_idx]
                 w_gu_q = flat.view_as(w_gu_q)
             w_gu_q_list.append(w_gu_q)
             total_outliers += n_out_gu
@@ -338,7 +340,8 @@ def apply_maple_spqr_moe_layer(
             w_dn_q = dn_q_batch[idx]
             if out_idx_dn is not None:
                 flat = w_dn_q.reshape(-1).clone()
-                flat[out_idx_dn] = w_fp16_dn[out_idx_dn]
+                # Additive CSR residual: preserves GPTQ/FWHT error feedback at outlier coordinates.
+                flat[out_idx_dn] += w_fp16_dn[out_idx_dn]
                 w_dn_q = flat.view_as(w_dn_q)
             total_outliers += n_out_dn
 
