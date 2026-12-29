@@ -61,13 +61,17 @@ from maple_flexnm_plus import apply_maple_flexnm_plus_layer
 from maple_gptq_awq import apply_maple_gptq_awq_layer
 from maple_seq_compensate import SequentialCompConfig
 from maple_spqr_moe import apply_maple_spqr_moe_layer, compute_spqr_effective_bpw
+from maple_v2_solver import solve_layer_pruning
+from colab_maple_fn_novice_shootout import _slice_keep_experts_inplace
+from colab_maple_zero_train_suite import _profile_layer_on_inputs
 
 
 def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
     w8 = [
         {"name": "fp8_e4m3_64e_g64", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 64, "smooth": False, "bpw_label": 8.25},
+        {"name": "fp8_e4m3_62e_g64", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 64, "keep_k": 62, "smooth": False, "bpw_label": 7.9922},
+        {"name": "fp8_e4m3_64e_g2048", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 2048, "smooth": False, "bpw_label": 8.0078},
         {"name": "int8_awq_64e_g64", "kind": "gptq", "mode": "awq", "bits": 8, "gs": 64, "smooth": True, "bpw_label": 8.375},
-        {"name": "blockobs_64e_7_16", "kind": "blockobs", "keep_n": 7, "bpw_label": 8.0},
     ]
     w4 = [
         {"name": "awq_int4_64e_g64", "kind": "gptq", "mode": "awq", "bits": 4, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 4.3125},
@@ -338,10 +342,20 @@ def main() -> None:
                     tg_l.append((ho_t[0] - aa_s[0]).to(torch.float16).cpu())
 
             if spec["kind"] == "gptq":
+                eff_experts = num_experts
+                keep_k = int(spec.get("keep_k", num_experts))
+                if keep_k < num_experts:
+                    stats, _ = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
+                    keep_idx = solve_layer_pruning(stats, target_experts=keep_k, method="maple_v2_gram").keep_indices
+                    _slice_keep_experts_inplace(layer, keep_idx, device)
+                    idx_t = torch.tensor(keep_idx, dtype=torch.long, device=device)
+                    layer.mlp.gate.weight = nn.Parameter(layer.mlp.gate.weight.data[idx_t].contiguous())
+                    layer.mlp.gate.num_experts = len(keep_idx)
+                    eff_experts = len(keep_idx)
                 apply_maple_gptq_awq_layer(
                     layer,
                     mi_l,
-                    num_experts=num_experts,
+                    num_experts=eff_experts,
                     top_k=top_k,
                     device=device,
                     dtype=load_dtype,
