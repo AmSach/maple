@@ -957,12 +957,16 @@
       netCtx.fillStyle = "rgba(166,61,31,0.06)";
       netCtx.fillRect(padL, avgCutY + 2, matW, Math.max(0, padT + matH - avgCutY - 2));
       netCtx.save();
-      netCtx.strokeStyle = "rgba(166,61,31,0.16)";
+      netCtx.beginPath();
+      netCtx.rect(padL, avgCutY + 2, matW, Math.max(0, padT + matH - avgCutY - 2));
+      netCtx.clip();
+      netCtx.strokeStyle = "rgba(166,61,31,0.10)";
       netCtx.lineWidth = 1;
-      for (let hx = padL - matH; hx < padL + matW; hx += 10) {
+      const cutH = Math.max(0, padT + matH - avgCutY);
+      for (let hx = padL - cutH; hx < padL + matW + cutH; hx += 12) {
         netCtx.beginPath();
-        netCtx.moveTo(Math.max(padL, hx), avgCutY + 2);
-        netCtx.lineTo(Math.min(padL + matW, hx + (padT + matH - avgCutY)), padT + matH);
+        netCtx.moveTo(hx, avgCutY + 2);
+        netCtx.lineTo(hx + cutH, padT + matH);
         netCtx.stroke();
       }
       netCtx.restore();
@@ -1265,25 +1269,72 @@
     out += `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="#191916"/><line x1="${pL}" y1="${pT}" x2="${pL}" y2="${H - pB}" stroke="#191916"/>`;
     if (base[metric] != null && base[metric] >= yMin && base[metric] <= yMax) {
       const by = sy(base[metric]);
-      out += `<line x1="${pL}" y1="${by}" x2="${W - pR}" y2="${by}" stroke="#265166" stroke-dasharray="4,3"/><text x="${W - pR - 2}" y="${by - 3}" text-anchor="end" fill="#265166" font-family="Consolas,monospace" font-size="8">64E ${base[metric]}</text>`;
+      const baseLbl = `64E ${base[metric]}`;
+      const btw = baseLbl.length * 4.9 + 6;
+      out += `<line x1="${pL}" y1="${by}" x2="${W - pR}" y2="${by}" stroke="#265166" stroke-dasharray="4,3"/>`;
+      out += `<rect x="${W - pR - btw - 2}" y="${by - 12}" width="${btw}" height="10.5" rx="2" fill="#fbfaf6" fill-opacity="0.92"/>`;
+      out += `<text x="${W - pR - 4}" y="${by - 3.5}" text-anchor="end" fill="#265166" font-family="Consolas,monospace" font-size="8" font-weight="600">${baseLbl}</text>`;
     }
     const colFor = f => (f === "maple_smooth_gptq" || f === "maple_spqr" || f === "maple_flexbit") ? "#2d6241" : ((f === "gptq_awq" || f === "fp8_ref") ? "#265166" : ((f === "maple_flexnm" || f === "maple_blockobs" || f === "sparse_24") ? "#a63d1f" : "#5a564e"));
+    const dotBoxes = [];
     for (const r of runs) {
       const cx = sx(Math.min(xMax, Math.max(xMin, r.bpw_total))), cy = sy(r[metric]);
       const sel = r.name === STATE.selectedRunName, rad = sel ? 5.5 : 3.8;
+      dotBoxes.push({ x1: cx - rad - 3, x2: cx + rad + 3, y1: cy - rad - 3, y2: cy + rad + 3 });
       out += `<g class="pt" data-run="${r.name}" style="cursor:pointer"><circle cx="${cx}" cy="${cy}" r="${rad}" fill="${colFor(r.family)}" stroke="${sel ? "#191916" : "#fbfaf6"}" stroke-width="${sel ? 2 : 1}"/></g>`;
     }
-    const placed = [];
-    runs.slice().sort((a, b) => sy(a[metric]) - sy(b[metric])).forEach(r => {
+    const overlaps = (a, b) => !(a.x2 < b.x1 || a.x1 > b.x2 || a.y2 < b.y1 || a.y1 > b.y2);
+    const placedBoxes = [];
+    if (base[metric] != null && base[metric] >= yMin && base[metric] <= yMax) {
+      const by = sy(base[metric]);
+      const btw = (`64E ${base[metric]}`).length * 4.9 + 8;
+      placedBoxes.push({ x1: W - pR - btw - 2, x2: W - pR, y1: by - 13, y2: by - 1 });
+    }
+    const labelPriority = r => (r.name === STATE.selectedRunName ? 0 : (r.family === "maple_smooth_gptq" || r.family === "maple_spqr" || r.family === "maple_flexbit" || r.family === "fp8_ref" || r.family === "gptq_awq" ? 1 : 2));
+    runs.slice().sort((a, b) => labelPriority(a) - labelPriority(b) || sy(a[metric]) - sy(b[metric])).forEach(r => {
       const cx = sx(Math.min(xMax, Math.max(xMin, r.bpw_total))), cy = sy(r[metric]);
-      const left = cx > W - 140;
-      let lx = left ? cx - 7 : cx + 7, ly = cy + 3;
-      for (const p of placed) if (Math.abs(lx - p.x) < 88 && Math.abs(ly - p.y) < 10.5) ly = p.y + 11.5;
-      if (ly > H - pB - 8) { lx = left ? cx - 10 : cx + 52; ly = cy - 6; }
-      ly = Math.max(pT + 8, Math.min(H - pB - 5, ly));
-      placed.push({ x: lx, y: ly });
-      if (Math.abs(ly - (cy + 3)) > 4.5) out += `<line x1="${cx}" y1="${cy}" x2="${left ? lx + 2 : lx - 2}" y2="${ly - 3}" stroke="#a8a295" stroke-width="0.65"/>`;
-      out += `<text x="${lx}" y="${ly}" text-anchor="${left ? "end" : "start"}" fill="#191916" font-family="Consolas,monospace" font-size="8">${shortLabel(r.name)}</text>`;
+      const lbl = shortLabel(r.name).replace(" [ref]", "");
+      const tw = lbl.length * 4.9 + 4, th = 10;
+      const preferLeft = cx > W - 150;
+      const candidates = preferLeft
+        ? [
+            [-9, 3, "end"], [-9, -8, "end"], [-9, 14, "end"], [-9, -19, "end"],
+            [-9, 25, "end"], [-9, -30, "end"], [-9, 36, "end"], [-9, -41, "end"],
+            [9, 3, "start"], [9, -10, "start"], [9, 15, "start"],
+            [-40, -14, "end"], [-40, 18, "end"], [-40, -26, "end"], [-40, 30, "end"],
+          ]
+        : [
+            [9, 3, "start"], [9, -9, "start"], [9, 15, "start"], [9, -20, "start"],
+            [9, 26, "start"], [9, -31, "start"], [9, 37, "start"], [9, -42, "start"],
+            [9, 48, "start"], [9, -53, "start"], [32, -16, "start"], [32, 18, "start"],
+          ];
+      let chosen = null;
+      for (const [dx, dy, anchor] of candidates) {
+        let lx = cx + dx;
+        let ly = Math.max(pT + 9, Math.min(H - pB - 4, cy + dy));
+        const x1 = anchor === "end" ? lx - tw : lx;
+        const x2 = anchor === "end" ? lx : lx + tw;
+        if (x1 < pL + 2) { lx += (pL + 2 - x1); }
+        if (x2 > W - pR - 2) { lx -= (x2 - (W - pR - 2)); }
+        const box = {
+          x1: (anchor === "end" ? lx - tw : lx) - 1,
+          x2: (anchor === "end" ? lx : lx + tw) + 1,
+          y1: ly - th + 1,
+          y2: ly + 2,
+        };
+        if (box.x1 < pL + 1 || box.x2 > W - pR - 1 || box.y1 < pT + 1 || box.y2 > H - pB - 1) continue;
+        if (placedBoxes.some(b => overlaps(box, b)) || dotBoxes.some(b => overlaps(box, b))) continue;
+        chosen = { lx, ly, anchor, box };
+        break;
+      }
+      if (!chosen) return; // Hover tooltip remains active for every dot; zero overlapping labels!
+      placedBoxes.push(chosen.box);
+      const anchorX = chosen.anchor === "end" ? chosen.lx + 1.5 : chosen.lx - 1.5;
+      const anchorY = chosen.ly - 2.5;
+      if (Math.hypot(anchorX - cx, anchorY - cy) > 10) {
+        out += `<line x1="${cx}" y1="${cy}" x2="${anchorX}" y2="${anchorY}" stroke="#9b9487" stroke-width="0.65"/>`;
+      }
+      out += `<text x="${chosen.lx}" y="${chosen.ly}" text-anchor="${chosen.anchor}" fill="#191916" font-family="Consolas,monospace" font-size="8" style="paint-order:stroke;stroke:#fbfaf6;stroke-width:3px;stroke-linejoin:round">${lbl}</text>`;
     });
     out += `<text x="${(pL + W - pR) / 2}" y="${H - 4}" text-anchor="middle" fill="#5a564e" font-family="Consolas,monospace" font-size="8.5">bits / orig weight</text>`;
     els.paretoSvg.innerHTML = out;
