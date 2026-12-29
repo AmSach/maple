@@ -28,6 +28,8 @@ import torch.nn.functional as F
 
 from maple_flexnm_plus import apply_block16_obs_refit
 from maple_gptq_awq import (
+    _pick_gptq_batch_size,
+    apply_gptq_batched,
     apply_gptq_matrix,
     quantize_asym_groupwise_awq,
     quantize_fp8_e4m3_groupwise,
@@ -315,19 +317,19 @@ def apply_flexbit_spq_layer(
     del tv_parts, ti_parts
 
     bpw_sum = 0.0
+    buckets: Dict[int, List[int]] = {}
     for eid in range(num_experts):
-        st = states[int(state_indices[eid])]
+        s_idx = int(state_indices[eid])
+        st = states[s_idx]
         bpw_sum += st.exact_bpw()
         if st.keep_n <= 0:
             experts.gate_up_proj.data[eid].zero_()
             experts.down_proj.data[eid].zero_()
             continue
-
         mask = top_idx_cpu == eid
-        w_gu = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
-        w_dn = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
-
         if not mask.any():
+            w_gu = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+            w_dn = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
             if st.is_fp8:
                 w_gu = quantize_fp8_e4m3_groupwise(w_gu, group_size=st.quant_group_size)
                 w_dn = quantize_fp8_e4m3_groupwise(w_dn, group_size=st.quant_group_size)
@@ -337,69 +339,101 @@ def apply_flexbit_spq_layer(
             experts.gate_up_proj.data[eid] = w_gu.to(dtype)
             experts.down_proj.data[eid] = w_dn.to(dtype)
             continue
+        buckets.setdefault(s_idx, []).append(eid)
 
-        tok_idx, k_pos = torch.where(mask)
-        if tok_idx.numel() > max_tokens_per_expert:
-            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
-            tok_idx = tok_idx[pick]
-            k_pos = k_pos[pick]
+    batch_step = _pick_gptq_batch_size(device, gate_w.shape[1])
+    for s_idx, eid_list in buckets.items():
+        st = states[s_idx]
+        step = batch_step if (not st.is_fp8 and st.weight_bits < 16) else 1
+        for b_start in range(0, len(eid_list), step):
+            batch_eids = eid_list[b_start : b_start + step]
+            w_gu_list, h_in_list, w_dn_list, x_e_list, rw_sqrt_list = [], [], [], [], []
+            for eid in batch_eids:
+                tok_idx, k_pos = torch.where(top_idx_cpu == eid)
+                if tok_idx.numel() > max_tokens_per_expert:
+                    pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
+                    tok_idx = tok_idx[pick]
+                    k_pos = k_pos[pick]
+                rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
+                rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
+                x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
+                x_w = x_e * rw_sqrt
+                h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
+                w_gu = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+                if 0 < st.keep_n < st.group_m:
+                    w_gu = apply_block16_obs_refit(
+                        w_gu, h_in, keep_n=st.keep_n, ridge_frac=0.02, apply_row_rescale=apply_row_rescale
+                    )
+                w_gu_list.append(w_gu)
+                h_in_list.append(h_in)
+                w_dn_list.append(experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32))
+                x_e_list.append(x_e)
+                rw_sqrt_list.append(rw_sqrt)
 
-        rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
-        rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
-        x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
-        x_w = x_e * rw_sqrt
-        h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
+            if st.is_fp8:
+                w_gu_q_list = [
+                    quantize_fp8_e4m3_groupwise(w, group_size=st.quant_group_size, preserve_exact_zeros=True)
+                    for w in w_gu_list
+                ]
+            elif st.weight_bits < 16:
+                gu_q_batch = apply_gptq_batched(
+                    torch.stack(w_gu_list, dim=0),
+                    torch.stack(h_in_list, dim=0),
+                    bits=st.weight_bits,
+                    group_size=st.quant_group_size,
+                    damp_frac=damp_frac,
+                    actorder=use_actorder,
+                    use_awq_clip=True,
+                    use_fwht=use_fwht and (st.keep_n >= st.group_m),
+                    apply_row_rescale=apply_row_rescale,
+                    preserve_exact_zeros=True,
+                )
+                w_gu_q_list = [gu_q_batch[idx] for idx in range(len(batch_eids))]
+                del gu_q_batch
+            else:
+                w_gu_q_list = w_gu_list
+            del h_in_list
 
-        # Step 1: Optional intra-block OBS sparsity before quantization.
-        if 0 < st.keep_n < st.group_m:
-            w_gu = apply_block16_obs_refit(
-                w_gu, h_in, keep_n=st.keep_n, ridge_frac=0.02, apply_row_rescale=apply_row_rescale
-            )
-        # Step 2: Precision compression on surviving weights.
-        if st.is_fp8:
-            w_gu = quantize_fp8_e4m3_groupwise(w_gu, group_size=st.quant_group_size, preserve_exact_zeros=True)
-        elif st.weight_bits < 16:
-            w_gu = apply_gptq_matrix(
-                w_gu,
-                h_in,
-                bits=st.weight_bits,
-                group_size=st.quant_group_size,
-                damp_frac=damp_frac,
-                actorder=use_actorder,
-                use_awq_clip=True,
-                use_fwht=use_fwht and (st.keep_n >= st.group_m),
-                apply_row_rescale=apply_row_rescale,
-                preserve_exact_zeros=True,
-            )
+            h_dn_list, w_dn_prep = [], []
+            for idx in range(len(batch_eids)):
+                gu_s = F.linear(x_e_list[idx], w_gu_q_list[idx])
+                g_s, u_s = gu_s.chunk(2, dim=-1)
+                act_w = (F.silu(g_s) * u_s) * rw_sqrt_list[idx]
+                h_dn = (act_w.T @ act_w) / float(max(1, x_e_list[idx].shape[0]))
+                w_dn = w_dn_list[idx]
+                if 0 < st.keep_n < st.group_m:
+                    w_dn = apply_block16_obs_refit(
+                        w_dn, h_dn, keep_n=st.keep_n, ridge_frac=0.02, apply_row_rescale=apply_row_rescale
+                    )
+                w_dn_prep.append(w_dn)
+                h_dn_list.append(h_dn)
 
-        # Refresh down_proj Hessian using compressed gate_up activations.
-        gu_s = F.linear(x_e, w_gu)
-        g_s, u_s = gu_s.chunk(2, dim=-1)
-        act_s = F.silu(g_s) * u_s
-        act_w = act_s * rw_sqrt
-        h_dn = (act_w.T @ act_w) / float(max(1, x_e.shape[0]))
+            if st.is_fp8:
+                w_dn_q_list = [
+                    quantize_fp8_e4m3_groupwise(w, group_size=st.quant_group_size, preserve_exact_zeros=True)
+                    for w in w_dn_prep
+                ]
+            elif st.weight_bits < 16:
+                dn_q_batch = apply_gptq_batched(
+                    torch.stack(w_dn_prep, dim=0),
+                    torch.stack(h_dn_list, dim=0),
+                    bits=st.weight_bits,
+                    group_size=st.quant_group_size,
+                    damp_frac=damp_frac,
+                    actorder=use_actorder,
+                    use_awq_clip=True,
+                    use_fwht=use_fwht and (st.keep_n >= st.group_m),
+                    apply_row_rescale=apply_row_rescale,
+                    preserve_exact_zeros=True,
+                )
+                w_dn_q_list = [dn_q_batch[idx] for idx in range(len(batch_eids))]
+                del dn_q_batch
+            else:
+                w_dn_q_list = w_dn_prep
+            del h_dn_list
 
-        if 0 < st.keep_n < st.group_m:
-            w_dn = apply_block16_obs_refit(
-                w_dn, h_dn, keep_n=st.keep_n, ridge_frac=0.02, apply_row_rescale=apply_row_rescale
-            )
-        if st.is_fp8:
-            w_dn = quantize_fp8_e4m3_groupwise(w_dn, group_size=st.quant_group_size, preserve_exact_zeros=True)
-        elif st.weight_bits < 16:
-            w_dn = apply_gptq_matrix(
-                w_dn,
-                h_dn,
-                bits=st.weight_bits,
-                group_size=st.quant_group_size,
-                damp_frac=damp_frac,
-                actorder=use_actorder,
-                use_awq_clip=True,
-                use_fwht=use_fwht and (st.keep_n >= st.group_m),
-                apply_row_rescale=apply_row_rescale,
-                preserve_exact_zeros=True,
-            )
-
-        experts.gate_up_proj.data[eid] = w_gu.to(dtype)
-        experts.down_proj.data[eid] = w_dn.to(dtype)
+            for idx, eid in enumerate(batch_eids):
+                experts.gate_up_proj.data[eid] = w_gu_q_list[idx].to(dtype)
+                experts.down_proj.data[eid] = w_dn_q_list[idx].to(dtype)
 
     return {"layer_bpw": bpw_sum / float(max(1, num_experts))}

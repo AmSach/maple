@@ -121,32 +121,283 @@ def search_asym_clip_params(
     return best_scale, best_zero
 
 
+def _search_asym_clip_params_batched_io(
+    w_grp_io: torch.Tensor,
+    bits: int,
+    h_diag_grp: Optional[torch.Tensor] = None,
+    shrink_grid: Sequence[float] = (1.00, 0.94, 0.88, 0.82, 0.76),
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Find activation-weighted asymmetric `(scale, zero)` for `[B, group_len, out_dim]` layout."""
+    q_max = float((1 << bits) - 1)
+    w_f = w_grp_io.float()
+    col_min = w_f.amin(dim=1, keepdim=True)
+    col_max = w_f.amax(dim=1, keepdim=True)
+    mid = 0.5 * (col_min + col_max)
+    half = 0.5 * (col_max - col_min).clamp(min=1e-8)
+
+    if h_diag_grp is None:
+        h_wt = torch.ones((w_f.shape[0], w_f.shape[1], 1), dtype=torch.float32, device=w_f.device)
+    else:
+        h_wt = torch.clamp(h_diag_grp.float(), min=1e-8).unsqueeze(-1)
+
+    best_err = torch.full(
+        (w_f.shape[0], 1, w_f.shape[2]), float("inf"), dtype=torch.float32, device=w_f.device
+    )
+    best_scale = ((2.0 * half) / q_max).clamp(min=1e-8)
+    best_zero = torch.clamp(torch.round(-col_min / best_scale), 0.0, q_max)
+
+    for shrink in shrink_grid:
+        lo = mid - float(shrink) * half
+        hi = mid + float(shrink) * half
+        scale = ((hi - lo) / q_max).clamp(min=1e-8)
+        zero = torch.clamp(torch.round(-lo / scale), 0.0, q_max)
+        q_int = torch.clamp(torch.round(w_f / scale + zero), 0.0, q_max)
+        w_rec = (q_int - zero) * scale
+        err = ((w_f - w_rec).pow(2) * h_wt).sum(dim=1, keepdim=True)
+        improved = err < best_err
+        best_err = torch.where(improved, err, best_err)
+        best_scale = torch.where(improved, scale, best_scale)
+        best_zero = torch.where(improved, zero, best_zero)
+
+    return best_scale, best_zero
+
+
 def quantize_asym_groupwise_awq(
     weight: torch.Tensor,
     bits: int,
     group_size: int = 64,
     h_diag: Optional[torch.Tensor] = None,
     preserve_exact_zeros: bool = True,
+    shrink_grid: Sequence[float] = (1.00, 0.94, 0.88, 0.82, 0.76),
 ) -> torch.Tensor:
-    """Fake-quantize `weight` using AWQ activation-weighted asymmetric clip search."""
+    """Vectorized group-wise AWQ asymmetric clip search across ALL groups at once."""
     if bits >= 16:
         return weight.clone()
     orig_dtype = weight.dtype
     w_f = weight.detach().float()
     out_dim, in_dim = w_f.shape
-    if group_size <= 0 or in_dim % group_size != 0:
-        group_size = in_dim
+    eff_gs = group_size if (group_size > 0 and in_dim % group_size == 0) else in_dim
+    num_groups = in_dim // eff_gs
     q_max = float((1 << bits) - 1)
-    w_out = torch.empty_like(w_f)
-    for col_start in range(0, in_dim, group_size):
-        col_end = col_start + group_size
-        h_g = None if h_diag is None else h_diag[col_start:col_end].to(w_f.device)
-        scale, zero = search_asym_clip_params(w_f[:, col_start:col_end], bits=bits, h_diag_group=h_g)
-        q_int = torch.clamp(torch.round(w_f[:, col_start:col_end] / scale + zero), 0.0, q_max)
-        w_out[:, col_start:col_end] = (q_int - zero) * scale
+
+    # Reshape to [num_groups, eff_gs, out_dim] so every group runs in parallel.
+    w_gio = w_f.view(out_dim, num_groups, eff_gs).permute(1, 2, 0).contiguous()
+    h_gd = None
+    if h_diag is not None:
+        h_gd = h_diag.detach().float().to(w_f.device).view(num_groups, eff_gs)
+    scale, zero = _search_asym_clip_params_batched_io(
+        w_gio, bits=bits, h_diag_grp=h_gd, shrink_grid=shrink_grid
+    )
+    q_int = torch.clamp(torch.round(w_gio / scale + zero), 0.0, q_max)
+    w_q = ((q_int - zero) * scale).permute(2, 0, 1).reshape(out_dim, in_dim).contiguous()
     if preserve_exact_zeros:
-        w_out = torch.where(w_f == 0.0, torch.zeros_like(w_out), w_out)
-    return w_out.to(orig_dtype)
+        w_q = torch.where(w_f == 0.0, torch.zeros_like(w_q), w_q)
+    return w_q.to(orig_dtype)
+
+
+def _pick_gptq_batch_size(device: torch.device, in_dim: int) -> int:
+    """Choose a VRAM-safe batch of experts for contiguous `baddbmm_` GPTQ."""
+    if device.type != "cuda":
+        return 4
+    free_gb = torch.cuda.mem_get_info(device)[0] / (1024 ** 3)
+    if free_gb >= 24.0:
+        return 16
+    if free_gb >= 8.0:
+        return 8
+    return 4 if in_dim <= 2048 else 2
+
+
+def apply_gptq_batched(
+    weights: torch.Tensor,
+    hessians: torch.Tensor,
+    bits: int = 4,
+    group_size: int = 64,
+    damp_frac: float = 0.01,
+    block_size: int = 128,
+    actorder: bool = True,
+    use_awq_clip: bool = True,
+    use_fwht: bool = False,
+    apply_row_rescale: bool = True,
+    preserve_exact_zeros: bool = True,
+) -> torch.Tensor:
+    """Batched contiguous `[B, in_dim, out_dim]` `baddbmm_` Cholesky GPTQ (zero inner `.item()` syncs).
+
+    Step 1: Optionally apply orthonormal FWHT to `weights` and `hessians`.
+    Step 2: Build damped Cholesky `H_inv_upper` per expert (with optional `actorder` permutation).
+    Step 3: Transpose to contiguous `[B, in_dim, out_dim]` and sweep `block_size` chunks with
+            `baddbmm_` error propagation across all `B` experts in lockstep.
+    Step 4: Un-permute, optionally invert FWHT, restore exact zeros, and optionally row-rescale.
+    """
+    if bits >= 16:
+        return weights.clone()
+    orig_dtype = weights.dtype
+    device = weights.device
+    batch_b, out_dim, in_dim = weights.shape
+
+    w_orig = weights.detach().float()
+    orig_zero_mask = (w_orig == 0.0) if preserve_exact_zeros else None
+
+    did_fwht = False
+    w_work = w_orig.clone()
+    if use_fwht and in_dim > 1 and (in_dim & (in_dim - 1)) == 0:
+        w_work = fwht_last_dim(w_work)
+        did_fwht = True
+
+    h_inv_u = torch.empty((batch_b, in_dim, in_dim), dtype=torch.float32, device=device)
+    diag_perm_all = torch.empty((batch_b, in_dim), dtype=torch.float32, device=device)
+    w_perm_all = torch.empty((batch_b, out_dim, in_dim), dtype=torch.float32, device=device)
+    inv_perms: List[Optional[torch.Tensor]] = []
+    eye_d = torch.eye(in_dim, dtype=torch.float32, device=device)
+    idx_all = torch.arange(in_dim, device=device)
+    awq_fallback: List[int] = []
+
+    for b_idx in range(batch_b):
+        h_mat = 0.5 * (hessians[b_idx].detach().float() + hessians[b_idx].detach().float().T).to(device)
+        if did_fwht:
+            h_tmp = fwht_last_dim(h_mat)
+            h_mat = fwht_last_dim(h_tmp.T).T
+            h_mat = 0.5 * (h_mat + h_mat.T)
+
+        diag_h = torch.clamp(h_mat.diagonal(), min=0.0)
+        dead = diag_h <= 1e-12
+        h_mat[dead, dead] = 1.0
+        w_row = w_work[b_idx].clone()
+        w_row[:, dead] = 0.0
+
+        if actorder:
+            perm = torch.argsort(diag_h, descending=True)
+            inv_perms.append(torch.argsort(perm))
+            w_perm_all[b_idx] = w_row[:, perm]
+            h_perm = h_mat[perm][:, perm]
+            diag_perm_all[b_idx] = diag_h[perm]
+        else:
+            inv_perms.append(None)
+            w_perm_all[b_idx] = w_row
+            h_perm = h_mat
+            diag_perm_all[b_idx] = diag_h
+
+        mean_diag = max(float(h_perm.diagonal().mean().item()), 1e-8)
+        solved = False
+        for mult in (1.0, 10.0, 100.0):
+            try:
+                h_reg = h_perm.clone()
+                h_reg[idx_all, idx_all] += max(float(damp_frac) * mult * mean_diag, 1e-8)
+                chol = torch.linalg.cholesky(h_reg)
+                h_inv_lower = torch.cholesky_inverse(chol)
+                h_inv_u[b_idx] = torch.linalg.cholesky(h_inv_lower, upper=True)
+                solved = True
+                break
+            except RuntimeError:
+                continue
+        if not solved:
+            awq_fallback.append(b_idx)
+            h_inv_u[b_idx] = eye_d
+
+    q_max = float((1 << bits) - 1)
+    eff_gs = group_size if (group_size > 0 and in_dim % group_size == 0) else in_dim
+    shrink_grid = (1.00, 0.94, 0.88, 0.82, 0.76) if use_awq_clip else (1.00,)
+
+    # Contiguous [B, in_dim, out_dim] layout eliminates non-contiguous column strides and CPU syncs.
+    w_t = w_perm_all.transpose(1, 2).contiguous()
+    del w_perm_all
+    q_t = torch.zeros_like(w_t)
+
+    cur_scale: Optional[torch.Tensor] = None
+    cur_zero: Optional[torch.Tensor] = None
+    cur_grp_id = -1
+
+    for blk_start in range(0, in_dim, block_size):
+        blk_end = min(blk_start + block_size, in_dim)
+        count = blk_end - blk_start
+        w_blk = w_t[:, blk_start:blk_end, :].clone()
+        q_blk = torch.zeros_like(w_blk)
+        err_blk = torch.zeros_like(w_blk)
+        h_inv_blk = h_inv_u[:, blk_start:blk_end, blk_start:blk_end]
+        # Precompute reciprocal diagonal outside the column loop (zero `.item()` syncs!).
+        h_diag_inv = 1.0 / torch.clamp(h_inv_blk.diagonal(dim1=1, dim2=2), min=1e-8)
+
+        for local_j in range(count):
+            col_j = blk_start + local_j
+            grp_id = col_j // eff_gs
+            if grp_id != cur_grp_id:
+                cur_grp_id = grp_id
+                g_end = min((grp_id + 1) * eff_gs, in_dim)
+                slice_end = min(g_end - blk_start, count)
+                w_grp_slice = w_blk[:, local_j:slice_end, :]
+                if blk_start + slice_end < g_end:
+                    w_grp_full = torch.cat([w_grp_slice, w_t[:, blk_end:g_end, :]], dim=1)
+                else:
+                    w_grp_full = w_grp_slice
+                cur_scale, cur_zero = _search_asym_clip_params_batched_io(
+                    w_grp_full,
+                    bits=bits,
+                    h_diag_grp=diag_perm_all[:, col_j:g_end],
+                    shrink_grid=shrink_grid,
+                )
+
+            w_col = w_blk[:, local_j : local_j + 1, :]
+            q_int = torch.clamp(torch.round(w_col / cur_scale + cur_zero), 0.0, q_max)
+            q_col = (q_int - cur_zero) * cur_scale
+            q_blk[:, local_j : local_j + 1, :] = q_col
+
+            err_col = (w_col - q_col) * h_diag_inv[:, local_j : local_j + 1].unsqueeze(-1)
+            err_blk[:, local_j : local_j + 1, :] = err_col
+            if local_j + 1 < count:
+                w_blk[:, local_j + 1 :, :].baddbmm_(
+                    h_inv_blk[:, local_j : local_j + 1, local_j + 1 :].transpose(1, 2),
+                    err_col,
+                    alpha=-1.0,
+                )
+
+        q_t[:, blk_start:blk_end, :] = q_blk
+        if blk_end < in_dim:
+            w_t[:, blk_end:, :].baddbmm_(
+                h_inv_u[:, blk_start:blk_end, blk_end:].transpose(1, 2),
+                err_blk,
+                alpha=-1.0,
+            )
+
+    q_perm_out = q_t.transpose(1, 2).contiguous()
+    del w_t, q_t, h_inv_u
+
+    q_final = torch.empty_like(q_perm_out)
+    for b_idx in range(batch_b):
+        inv_p = inv_perms[b_idx]
+        q_row = q_perm_out[b_idx] if inv_p is None else q_perm_out[b_idx, :, inv_p]
+        if b_idx in awq_fallback:
+            h_raw = hessians[b_idx].detach().float().to(device)
+            if did_fwht:
+                h_tmp = fwht_last_dim(h_raw)
+                h_raw = fwht_last_dim(h_tmp.T).T
+            q_row = quantize_asym_groupwise_awq(
+                w_work[b_idx],
+                bits=bits,
+                group_size=eff_gs,
+                h_diag=torch.clamp(h_raw.diagonal(), min=0.0),
+                preserve_exact_zeros=False,
+                shrink_grid=shrink_grid,
+            ).float()
+        q_final[b_idx] = q_row
+
+    if did_fwht:
+        q_final = fwht_last_dim(q_final)
+
+    if orig_zero_mask is not None and not did_fwht:
+        q_final = torch.where(orig_zero_mask, torch.zeros_like(q_final), q_final)
+
+    if apply_row_rescale:
+        for b_idx in range(batch_b):
+            h_sym = 0.5 * (hessians[b_idx].detach().float() + hessians[b_idx].detach().float().T).to(device)
+            q_final[b_idx] = apply_row_energy_rescale(
+                q_final[b_idx],
+                w_orig[b_idx],
+                h_sym,
+                ridge_frac=max(damp_frac, 0.01),
+                s_min=0.80,
+                s_max=1.30,
+            )
+
+    return q_final.to(orig_dtype)
 
 
 def apply_gptq_matrix(
@@ -162,151 +413,20 @@ def apply_gptq_matrix(
     apply_row_rescale: bool = True,
     preserve_exact_zeros: bool = True,
 ) -> torch.Tensor:
-    """Quantize `[out_dim, in_dim]` weight using Cholesky `GPTQ` with `g^2`-weighted Hessian.
-
-    Step 1: Optionally rotate both `W` and `H` with orthonormal Fast Walsh-Hadamard Transform
-            (`W' = W H_walsh`, `H' = H_walsh H H_walsh^T`) so outlier weights smear evenly.
-    Step 2: When `actorder=True`, sort input columns by descending `diag(H)` so the highest-
-            sensitivity channels quantize first and absorb error into low-sensitivity columns.
-    Step 3: Compute damped Cholesky inverse `H_inv`, quantize columns in `block_size` chunks
-            with lazy rank-update error compensation, un-permute, and optionally undo `FWHT`
-            (exact lossless simulation of runtime `FWHT(x)` activation rotation!).
-    Step 4: Optionally apply zero-byte per-row scalar energy restoration (`RowRescale`).
-    """
-    if bits >= 16:
-        return weight.clone()
-    orig_dtype = weight.dtype
-    w_orig = weight.detach().float()
-    out_dim, in_dim = w_orig.shape
-    device = w_orig.device
-
-    h_sym = 0.5 * (hessian.detach().float() + hessian.detach().float().T).to(device)
-    if preserve_exact_zeros:
-        orig_zero_mask = w_orig == 0.0
-    else:
-        orig_zero_mask = None
-
-    # Optional FWHT rotation (requires power-of-2 in_dim; skip gracefully otherwise).
-    did_fwht = False
-    w_work = w_orig.clone()
-    h_work = h_sym.clone()
-    if use_fwht and in_dim > 1 and (in_dim & (in_dim - 1)) == 0:
-        w_work = fwht_last_dim(w_work)
-        h_tmp = fwht_last_dim(h_work)
-        h_work = fwht_last_dim(h_tmp.T).T
-        h_work = 0.5 * (h_work + h_work.T)
-        did_fwht = True
-
-    diag_h = torch.clamp(h_work.diagonal(), min=0.0)
-    dead = diag_h <= 1e-12
-    h_work = h_work.clone()
-    h_work[dead, dead] = 1.0
-    w_work[:, dead] = 0.0
-
-    # Keep group quantization parameters aligned cleanly in original column order when actorder is off;
-    # with actorder, permute columns by decreasing diagonal Hessian energy.
-    if actorder:
-        perm = torch.argsort(diag_h, descending=True)
-        inv_perm = torch.argsort(perm)
-        w_perm = w_work[:, perm].clone()
-        h_perm = h_work[perm][:, perm].clone()
-        diag_perm = diag_h[perm]
-    else:
-        perm = None
-        inv_perm = None
-        w_perm = w_work.clone()
-        h_perm = h_work.clone()
-        diag_perm = diag_h
-
-    mean_diag = max(float(h_perm.diagonal().mean().item()), 1e-8)
-    damp = max(float(damp_frac) * mean_diag, 1e-8)
-    idx_all = torch.arange(in_dim, device=device)
-    h_perm[idx_all, idx_all] += damp
-
-    # Damped Cholesky inverse for exact GPTQ error feedback.
-    try:
-        chol = torch.linalg.cholesky(h_perm)
-        h_inv_lower = torch.cholesky_inverse(chol)
-        h_inv_upper = torch.linalg.cholesky(h_inv_lower, upper=True)
-    except RuntimeError:
-        h_perm[idx_all, idx_all] += damp * 10.0
-        chol = torch.linalg.cholesky(h_perm)
-        h_inv_lower = torch.cholesky_inverse(chol)
-        h_inv_upper = torch.linalg.cholesky(h_inv_lower, upper=True)
-
-    q_max = float((1 << bits) - 1)
-    eff_gs = group_size if (group_size > 0 and in_dim % group_size == 0) else in_dim
-    shrink_grid = (1.00, 0.94, 0.88, 0.82, 0.76) if use_awq_clip else (1.00,)
-    q_out = torch.zeros_like(w_perm)
-
-    # Track per-group (scale, zero_point) dynamically right as each group begins.
-    cur_scale: Optional[torch.Tensor] = None
-    cur_zero: Optional[torch.Tensor] = None
-    cur_grp_id = -1
-
-    for blk_start in range(0, in_dim, block_size):
-        blk_end = min(blk_start + block_size, in_dim)
-        w_blk = w_perm[:, blk_start:blk_end].clone()
-        h_inv_blk = h_inv_upper[blk_start:blk_end, blk_start:blk_end]
-        err_blk = torch.zeros_like(w_blk)
-
-        for local_j in range(blk_end - blk_start):
-            col_j = blk_start + local_j
-            grp_id = col_j // eff_gs
-            if grp_id != cur_grp_id:
-                cur_grp_id = grp_id
-                g_end = min((grp_id + 1) * eff_gs, in_dim)
-                # Refresh active block view for columns inside current block.
-                w_grp_slice = w_blk[:, local_j : min(g_end - blk_start, blk_end - blk_start)]
-                if col_j + w_grp_slice.shape[1] < g_end:
-                    w_grp_full = torch.cat(
-                        [w_grp_slice, w_perm[:, blk_end:g_end]], dim=1
-                    )
-                else:
-                    w_grp_full = w_grp_slice
-                cur_scale, cur_zero = search_asym_clip_params(
-                    w_grp_full,
-                    bits=bits,
-                    h_diag_group=diag_perm[col_j:g_end],
-                    shrink_grid=shrink_grid,
-                )
-
-            w_col = w_blk[:, local_j : local_j + 1]
-            d_jj = max(float(h_inv_blk[local_j, local_j].item()), 1e-8)
-            q_int = torch.clamp(torch.round(w_col / cur_scale + cur_zero), 0.0, q_max)
-            q_col = (q_int - cur_zero) * cur_scale
-            q_out[:, col_j : col_j + 1] = q_col
-
-            err_col = (w_col - q_col) / d_jj
-            err_blk[:, local_j : local_j + 1] = err_col
-            if local_j + 1 < blk_end - blk_start:
-                w_blk[:, local_j + 1 :] -= err_col @ h_inv_blk[local_j : local_j + 1, local_j + 1 :]
-
-        if blk_end < in_dim:
-            w_perm[:, blk_end:] -= err_blk @ h_inv_upper[blk_start:blk_end, blk_end:]
-
-    if inv_perm is not None:
-        q_final = q_out[:, inv_perm]
-    else:
-        q_final = q_out
-
-    if did_fwht:
-        # Inverse orthonormal FWHT is identical to forward FWHT (self-adjoint involution).
-        q_final = fwht_last_dim(q_final)
-
-    if orig_zero_mask is not None and not did_fwht:
-        q_final = torch.where(orig_zero_mask, torch.zeros_like(q_final), q_final)
-
-    if apply_row_rescale:
-        q_final = apply_row_energy_rescale(
-            q_final,
-            w_orig,
-            h_sym,
-            ridge_frac=max(damp_frac, 0.01),
-            s_min=0.80,
-            s_max=1.30,
-        )
-    return q_final.to(orig_dtype)
+    """Single-matrix Cholesky GPTQ delegating to `apply_gptq_batched` for exact parity."""
+    return apply_gptq_batched(
+        weight.unsqueeze(0),
+        hessian.unsqueeze(0),
+        bits=bits,
+        group_size=group_size,
+        damp_frac=damp_frac,
+        block_size=block_size,
+        actorder=actorder,
+        use_awq_clip=use_awq_clip,
+        use_fwht=use_fwht,
+        apply_row_rescale=apply_row_rescale,
+        preserve_exact_zeros=preserve_exact_zeros,
+    ).squeeze(0)
 
 
 def apply_smooth_swiglu_expert(
@@ -389,10 +509,10 @@ def apply_maple_gptq_awq_layer(
     post_mse_sum = 0.0
     touched = 0
 
+    active_eids: List[int] = []
     for eid in range(num_experts):
         mask = top_idx_cpu == eid
         if not mask.any():
-            # Fallback unweighted quant for unvisited tail experts.
             if mode == "fp8":
                 experts.gate_up_proj.data[eid] = quantize_fp8_e4m3_groupwise(
                     experts.gate_up_proj.data[eid], group_size=group_size
@@ -407,54 +527,73 @@ def apply_maple_gptq_awq_layer(
                 experts.down_proj.data[eid] = quantize_asym_groupwise_awq(
                     experts.down_proj.data[eid], bits=bits, group_size=group_size
                 )
-            continue
-
-        tok_idx, k_pos = torch.where(mask)
-        if tok_idx.numel() > max_tokens_per_expert:
-            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
-            tok_idx = tok_idx[pick]
-            k_pos = k_pos[pick]
-
-        rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
-        rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
-        x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
-
-        # Teacher output for this expert.
-        w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
-        w_dn_orig = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
-        gu_t = F.linear(x_e, w_gu_orig)
-        g_t, u_t = gu_t.chunk(2, dim=-1)
-        act_t = F.silu(g_t) * u_t
-        y_t = F.linear(act_t, w_dn_orig) * rw.unsqueeze(-1)
-
-        # Optional exact zero-cost SmoothSwiGLU migration before quantization.
-        if use_smooth_swiglu:
-            w_gu_work, w_dn_work = apply_smooth_swiglu_expert(w_gu_orig, w_dn_orig, act_t)
         else:
-            w_gu_work, w_dn_work = w_gu_orig, w_dn_orig
+            active_eids.append(eid)
+
+    if mode != "gptq_awq":
+        batch_step = 1
+    else:
+        batch_step = _pick_gptq_batch_size(device, gate_w.shape[1])
+
+    for b_start in range(0, len(active_eids), batch_step):
+        batch_eids = active_eids[b_start : b_start + batch_step]
+        w_gu_list: List[torch.Tensor] = []
+        h_in_list: List[torch.Tensor] = []
+        w_dn_list: List[torch.Tensor] = []
+        x_e_list: List[torch.Tensor] = []
+        rw_list: List[torch.Tensor] = []
+        rw_sqrt_list: List[torch.Tensor] = []
+        act_t_list: List[torch.Tensor] = []
+        y_t_list: List[torch.Tensor] = []
+
+        for eid in batch_eids:
+            tok_idx, k_pos = torch.where(top_idx_cpu == eid)
+            if tok_idx.numel() > max_tokens_per_expert:
+                pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
+                tok_idx = tok_idx[pick]
+                k_pos = k_pos[pick]
+
+            rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
+            rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
+            x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
+
+            w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+            w_dn_orig = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+            gu_t = F.linear(x_e, w_gu_orig)
+            g_t, u_t = gu_t.chunk(2, dim=-1)
+            act_t = F.silu(g_t) * u_t
+            y_t = F.linear(act_t, w_dn_orig) * rw.unsqueeze(-1)
+
+            if use_smooth_swiglu:
+                w_gu_work, w_dn_work = apply_smooth_swiglu_expert(w_gu_orig, w_dn_orig, act_t)
+            else:
+                w_gu_work, w_dn_work = w_gu_orig, w_dn_orig
+
+            x_w = x_e * rw_sqrt
+            if mode == "gptq_awq":
+                h_in_list.append((x_w.T @ x_w) / float(max(1, x_e.shape[0])))
+            else:
+                h_in_list.append((x_w.pow(2).sum(dim=0)) / float(max(1, x_e.shape[0])))
+
+            w_gu_list.append(w_gu_work)
+            w_dn_list.append(w_dn_work)
+            x_e_list.append(x_e)
+            rw_list.append(rw)
+            rw_sqrt_list.append(rw_sqrt)
+            act_t_list.append(act_t)
+            y_t_list.append(y_t)
 
         if mode == "fp8":
-            w_gu_q = quantize_fp8_e4m3_groupwise(w_gu_work, group_size=group_size)
-            w_dn_q = quantize_fp8_e4m3_groupwise(w_dn_work, group_size=group_size)
+            w_gu_q_list = [quantize_fp8_e4m3_groupwise(w, group_size=group_size) for w in w_gu_list]
         elif mode == "awq":
-            x_w = x_e * rw_sqrt
-            h_in_diag = (x_w.pow(2).sum(dim=0)) / float(max(1, x_e.shape[0]))
-            w_gu_q = quantize_asym_groupwise_awq(w_gu_work, bits=bits, group_size=group_size, h_diag=h_in_diag)
-            if recompute_down_hessian or use_smooth_swiglu:
-                gu_q = F.linear(x_e, w_gu_q)
-                g_q, u_q = gu_q.chunk(2, dim=-1)
-                act_q = F.silu(g_q) * u_q
-            else:
-                act_q = act_t
-            act_w = act_q * rw_sqrt
-            h_dn_diag = (act_w.pow(2).sum(dim=0)) / float(max(1, x_e.shape[0]))
-            w_dn_q = quantize_asym_groupwise_awq(w_dn_work, bits=bits, group_size=group_size, h_diag=h_dn_diag)
+            w_gu_q_list = [
+                quantize_asym_groupwise_awq(w, bits=bits, group_size=group_size, h_diag=hd)
+                for w, hd in zip(w_gu_list, h_in_list)
+            ]
         else:
-            x_w = x_e * rw_sqrt
-            h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
-            w_gu_q = apply_gptq_matrix(
-                w_gu_work,
-                h_in,
+            gu_q_batch = apply_gptq_batched(
+                torch.stack(w_gu_list, dim=0),
+                torch.stack(h_in_list, dim=0),
                 bits=bits,
                 group_size=group_size,
                 damp_frac=damp_frac,
@@ -463,17 +602,35 @@ def apply_maple_gptq_awq_layer(
                 use_fwht=use_fwht,
                 apply_row_rescale=apply_row_rescale,
             )
+            w_gu_q_list = [gu_q_batch[idx] for idx in range(len(batch_eids))]
+            del gu_q_batch
+        del h_in_list
+
+        h_dn_list: List[torch.Tensor] = []
+        for idx in range(len(batch_eids)):
             if recompute_down_hessian or use_smooth_swiglu:
-                gu_q = F.linear(x_e, w_gu_q)
+                gu_q = F.linear(x_e_list[idx], w_gu_q_list[idx])
                 g_q, u_q = gu_q.chunk(2, dim=-1)
                 act_q = F.silu(g_q) * u_q
             else:
-                act_q = act_t
-            act_w = act_q * rw_sqrt
-            h_dn = (act_w.T @ act_w) / float(max(1, x_e.shape[0]))
-            w_dn_q = apply_gptq_matrix(
-                w_dn_work,
-                h_dn,
+                act_q = act_t_list[idx]
+            act_w = act_q * rw_sqrt_list[idx]
+            if mode == "gptq_awq":
+                h_dn_list.append((act_w.T @ act_w) / float(max(1, x_e_list[idx].shape[0])))
+            else:
+                h_dn_list.append((act_w.pow(2).sum(dim=0)) / float(max(1, x_e_list[idx].shape[0])))
+
+        if mode == "fp8":
+            w_dn_q_list = [quantize_fp8_e4m3_groupwise(w, group_size=group_size) for w in w_dn_list]
+        elif mode == "awq":
+            w_dn_q_list = [
+                quantize_asym_groupwise_awq(w, bits=bits, group_size=group_size, h_diag=hd)
+                for w, hd in zip(w_dn_list, h_dn_list)
+            ]
+        else:
+            dn_q_batch = apply_gptq_batched(
+                torch.stack(w_dn_list, dim=0),
+                torch.stack(h_dn_list, dim=0),
                 bits=bits,
                 group_size=group_size,
                 damp_frac=damp_frac,
@@ -482,16 +639,22 @@ def apply_maple_gptq_awq_layer(
                 use_fwht=use_fwht,
                 apply_row_rescale=apply_row_rescale,
             )
+            w_dn_q_list = [dn_q_batch[idx] for idx in range(len(batch_eids))]
+            del dn_q_batch
+        del h_dn_list
 
-        experts.gate_up_proj.data[eid] = w_gu_q.to(dtype)
-        experts.down_proj.data[eid] = w_dn_q.to(dtype)
+        for idx, eid in enumerate(batch_eids):
+            w_gu_q = w_gu_q_list[idx]
+            w_dn_q = w_dn_q_list[idx]
+            experts.gate_up_proj.data[eid] = w_gu_q.to(dtype)
+            experts.down_proj.data[eid] = w_dn_q.to(dtype)
 
-        gu_s = F.linear(x_e, w_gu_q)
-        g_s, u_s = gu_s.chunk(2, dim=-1)
-        y_s = F.linear(F.silu(g_s) * u_s, w_dn_q) * rw.unsqueeze(-1)
-        zero_mse_sum += float(y_t.pow(2).mean().item())
-        post_mse_sum += float((y_t - y_s).pow(2).mean().item())
-        touched += 1
+            gu_s = F.linear(x_e_list[idx], w_gu_q)
+            g_s, u_s = gu_s.chunk(2, dim=-1)
+            y_s = F.linear(F.silu(g_s) * u_s, w_dn_q) * rw_list[idx].unsqueeze(-1)
+            zero_mse_sum += float(y_t_list[idx].pow(2).mean().item())
+            post_mse_sum += float((y_t_list[idx] - y_s).pow(2).mean().item())
+            touched += 1
 
     rel_mse = post_mse_sum / max(zero_mse_sum, 1e-12)
     return {

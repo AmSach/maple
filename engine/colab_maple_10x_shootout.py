@@ -260,6 +260,12 @@ def main() -> None:
     }
     needed_spaces = {str(s["space"]) for s in active_specs if s["kind"] == "flexbit"}
     for sp_name in sorted(needed_spaces):
+        curve_file = out_dir / f"curves_{sp_name}.npz"
+        if curve_file.exists():
+            arr = np.load(curve_file)["curves"]
+            curve_cache[sp_name] = arr
+            log_message(f"Loaded cached curves[{sp_name}] shape={arr.shape} from {curve_file}")
+            continue
         states = state_spaces[sp_name]
         log_message(f"Precomputing exact activation-MSE rate-distortion curves for space={sp_name} ({len(states)} states)...")
         cur_p = [model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu() for s in cal_seqs]
@@ -283,8 +289,10 @@ def main() -> None:
             del mi_p, nxt_p
             gc.collect()
             torch.cuda.empty_cache()
-        curve_cache[sp_name] = np.concatenate(per_layer_curves, axis=0)
-        log_message(f"  curves[{sp_name}] shape={curve_cache[sp_name].shape}")
+        stacked = np.concatenate(per_layer_curves, axis=0)
+        np.savez_compressed(curve_file, curves=stacked)
+        curve_cache[sp_name] = stacked
+        log_message(f"  Saved curves[{sp_name}] shape={stacked.shape} -> {curve_file}")
 
     teacher_logits_cpu: List[torch.Tensor] = []
     if args.with_router_fkl:
@@ -458,32 +466,104 @@ def main() -> None:
             f"MCQ={row['avg_mcq']:5.2f}% | ext={row.get('extended')} | build={build_sec:.1f}s"
         )
 
-        # Optional clearly-labeled hybrid 16-step router-ONLY KL recovery (zero expert gradients).
-        if args.with_router_fkl and teacher_logits_cpu and mean_bpw <= 3.5:
-            rec_sec = _router_only_fkl_recovery(model, cal_seqs, teacher_logits_cpu, device, steps=16)
-            rec_m, _ = evaluate_full_benchmark(
-                model, tokenizer, eval_suite, teacher_dom_lp, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
-            )
-            rec_m["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
-            if args.with_reasoning:
-                rec_m["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
-            rec_row = {
-                "name": f"{spec['name']}_routerfkl16",
-                "kind": f"{spec['kind']}_routerfkl",
-                "bpw_total": mean_bpw,
-                "mlp_pct_fp16": round(100.0 * mean_bpw / 16.0, 2),
-                "build_sec": round(build_sec + rec_sec, 1),
-                "alloc_summary": alloc_summary,
-                "gradient_steps": 16,
-                **rec_m,
-            }
-            report["results"].append(rec_row)
-            report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-            log_message(
-                f"  {rec_row['name']:<26s} | bpw={mean_bpw:5.3f} | "
-                f"WT2_1024={rec_row['wt2_1024']:6.2f} | KLD={rec_row['avg_dom_kld']:5.3f} | "
-                f"MCQ={rec_row['avg_mcq']:5.2f}% | ext={rec_row.get('extended')}"
-            )
+    # Run 16-step router-ONLY FKL recovery ONLY ONCE on the single winning <=3.5 bpw zero-grad model
+    # (saves ~90 min across 10 candidates while keeping the exact top-1 hybrid benchmark!).
+    if args.with_router_fkl and teacher_logits_cpu:
+        eligible = [
+            r for r in report["results"] if int(r.get("gradient_steps", 0)) == 0 and float(r["bpw_total"]) <= 3.5
+        ]
+        if eligible:
+            best_row = min(eligible, key=lambda r: float(r["wt2_1024"]))
+            fkl_name = f"{best_row['name']}_routerfkl16"
+            if fkl_name not in {r["name"] for r in report["results"]}:
+                best_spec = next((s for s in active_specs if s["name"] == best_row["name"]), None)
+                if best_spec is not None:
+                    log_message(f"Running routerfkl16 ONLY on winning zero-grad model: {best_spec['name']} (WT2_1024={best_row['wt2_1024']})")
+                    t_r = time.time()
+                    restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
+                    cur_t = [model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu() for s in cal_seqs]
+                    cur_s = [h.clone() for h in cur_t]
+                    alloc_s: Dict[str, float] = {}
+                    s_plan: Optional[List[int]] = None
+                    s_used: Optional[Sequence[FlexBitState]] = None
+                    if best_spec["kind"] == "flexbit":
+                        sp_name = str(best_spec["space"])
+                        s_used = state_spaces[sp_name]
+                        s_plan, alloc_s = solve_flexbit_spq_allocation(
+                            curve_cache[sp_name], states=s_used, budget_bpw_total=float(best_spec["budget_bpw"]),
+                            num_layers=num_layers, experts_per_layer=num_experts, min_kept_per_layer=top_k,
+                        )
+                    for li in range(num_layers):
+                        layer = model.model.layers[li]
+                        mi_l, aa_l, tg_l, nxt_t = [], [], [], []
+                        with torch.no_grad():
+                            for s_idx, th_cpu in enumerate(cur_t):
+                                aa_t, mi_t, ho_t = _olmoe_layer_forward_components(
+                                    layer, th_cpu.unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                                )
+                                nxt_t.append(ho_t[0].detach().cpu())
+                                aa_s, mi_s, _ = _olmoe_layer_forward_components(
+                                    layer, cur_s[s_idx].unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                                )
+                                aa_l.append(aa_s[0].detach().cpu())
+                                mi_l.append(mi_s[0].detach().cpu())
+                                tg_l.append((ho_t[0] - aa_s[0]).to(torch.float16).cpu())
+                        if best_spec["kind"] == "gptq":
+                            apply_maple_gptq_awq_layer(
+                                layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
+                                bits=int(best_spec["bits"]), group_size=int(best_spec["gs"]), mode=str(best_spec["mode"]),
+                                use_fwht=bool(best_spec.get("fwht", False)), use_smooth_swiglu=bool(best_spec.get("smooth", False)),
+                            )
+                        elif best_spec["kind"] == "spqr":
+                            apply_maple_spqr_moe_layer(
+                                layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
+                                bits=int(best_spec["bits"]), group_size=int(best_spec["gs"]),
+                                outlier_frac=float(best_spec["outlier_frac"]), use_fwht=bool(best_spec.get("fwht", True)),
+                                use_smooth_swiglu=bool(best_spec.get("smooth", True)), apply_row_rescale=False,
+                            )
+                        elif best_spec["kind"] == "flexbit" and s_plan is not None and s_used is not None:
+                            apply_flexbit_spq_layer(
+                                layer, mi_l, state_indices=s_plan[li * num_experts : (li + 1) * num_experts],
+                                states=s_used, top_k=top_k, device=device, dtype=load_dtype,
+                                use_fwht=bool(best_spec.get("fwht", False)),
+                            )
+                        _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                        if li + 1 < num_layers:
+                            nxt_s = []
+                            with torch.no_grad():
+                                for aa_cpu, mi_cpu in zip(aa_l, mi_l):
+                                    out_s = aa_cpu.to(device=device, dtype=load_dtype) + layer.mlp(mi_cpu.unsqueeze(0).to(device=device, dtype=load_dtype))[0]
+                                    nxt_s.append(out_s.detach().cpu())
+                            cur_s = nxt_s
+                        cur_t = nxt_t
+                        del mi_l, aa_l, tg_l, nxt_t
+                        gc.collect()
+                        torch.cuda.empty_cache()
+                    rec_sec = _router_only_fkl_recovery(model, cal_seqs, teacher_logits_cpu, device, steps=16)
+                    ppl_bs, mcq_bs = pick_auto_eval_batches(device)
+                    rec_m, _ = evaluate_full_benchmark(
+                        model, tokenizer, eval_suite, teacher_dom_lp, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
+                    )
+                    rec_m["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
+                    if args.with_reasoning:
+                        rec_m["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
+                    rec_row = {
+                        "name": fkl_name,
+                        "kind": f"{best_spec['kind']}_routerfkl",
+                        "bpw_total": best_row["bpw_total"],
+                        "mlp_pct_fp16": best_row["mlp_pct_fp16"],
+                        "build_sec": round(time.time() - t_r, 1),
+                        "alloc_summary": alloc_s or best_row.get("alloc_summary", {}),
+                        "gradient_steps": 16,
+                        **rec_m,
+                    }
+                    report["results"].append(rec_row)
+                    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+                    log_message(
+                        f"  {rec_row['name']:<26s} | bpw={rec_row['bpw_total']:5.3f} | "
+                        f"WT2_1024={rec_row['wt2_1024']:6.2f} | KLD={rec_row['avg_dom_kld']:5.3f} | "
+                        f"MCQ={rec_row['avg_mcq']:5.2f}% | ext={rec_row.get('extended')}"
+                    )
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ if str(ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(ENGINE_DIR))
 
 from maple_gptq_awq import (
+    apply_gptq_batched,
     apply_gptq_matrix,
     apply_maple_gptq_awq_layer,
     apply_smooth_swiglu_expert,
@@ -121,3 +122,42 @@ def test_fwht_linear_parity_and_smooth_swiglu_exact_invariance() -> None:
     act_s = torch.nn.functional.silu(g_s) * u_s
     y_sw_smooth = act_s @ dn_s.T
     assert torch.allclose(y_sw_smooth, y_sw_orig, atol=1e-5, rtol=1e-5)
+
+
+def test_gptq_batched_matches_single_matrix_exact_parity() -> None:
+    torch.manual_seed(42)
+    weights = torch.randn(4, 32, 64) * 0.2
+    hessians = torch.stack(
+        [
+            (x @ x.T) / 128.0 + 0.05 * torch.eye(64)
+            for x in [torch.randn(64, 128) for _ in range(4)]
+        ],
+        dim=0,
+    )
+    batched = apply_gptq_batched(
+        weights,
+        hessians,
+        bits=3,
+        group_size=32,
+        actorder=True,
+        use_awq_clip=True,
+        use_fwht=True,
+        apply_row_rescale=True,
+    )
+    singles = torch.stack(
+        [
+            apply_gptq_matrix(
+                weights[i],
+                hessians[i],
+                bits=3,
+                group_size=32,
+                actorder=True,
+                use_awq_clip=True,
+                use_fwht=True,
+                apply_row_rescale=True,
+            )
+            for i in range(4)
+        ],
+        dim=0,
+    )
+    assert torch.allclose(batched, singles, atol=1e-4, rtol=1e-4)

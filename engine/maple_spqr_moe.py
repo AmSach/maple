@@ -24,6 +24,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from maple_gptq_awq import (
+    _pick_gptq_batch_size,
+    apply_gptq_batched,
     apply_gptq_matrix,
     apply_smooth_swiglu_expert,
     quantize_asym_groupwise_awq,
@@ -191,12 +193,40 @@ def apply_maple_spqr_moe_layer(
     post_mse_sum = 0.0
     touched = 0
 
+    def _prepare_spqr_input(
+        w_orig: torch.Tensor,
+        h_sym: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor | None, torch.Tensor, int]:
+        out_d, in_d = w_orig.shape
+        n_out = min(max(0, int(round(max(0.0, float(outlier_frac)) * float(w_orig.numel())))), int(w_orig.numel()))
+        w_fp16_flat = w_orig.to(torch.float16).float().reshape(-1)
+        if n_out <= 0:
+            return w_orig.clone(), None, w_fp16_flat, 0
+        diag_h = torch.clamp(h_sym.diagonal(), min=1e-10)
+        mean_d = max(float(diag_h.mean().item()), 1e-10)
+        try:
+            idx = torch.arange(in_d, device=w_orig.device)
+            h_reg = h_sym.clone()
+            h_reg[idx, idx] += max(float(damp_frac), 0.01) * mean_d
+            chol = torch.linalg.cholesky(h_reg)
+            col_weight = 1.0 / torch.clamp(torch.cholesky_inverse(chol).diagonal(), min=1e-10)
+        except RuntimeError:
+            col_weight = diag_h
+        w_pre_q = quantize_asym_groupwise_awq(
+            w_orig, bits=bits, group_size=group_size, h_diag=diag_h, preserve_exact_zeros=False
+        ).float()
+        sensitivity = (w_orig - w_pre_q).pow(2) * col_weight.view(1, -1)
+        out_idx = torch.topk(sensitivity.reshape(-1), k=n_out, largest=True).indices
+        flat_clean = w_orig.clone().reshape(-1)
+        flat_clean[out_idx] = 0.0
+        return flat_clean.view(out_d, in_d), out_idx, w_fp16_flat, n_out
+
+    active_eids = []
     for eid in range(num_experts):
         mask = top_idx_cpu == eid
         w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
         w_dn_orig = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
         total_params += int(w_gu_orig.numel() + w_dn_orig.numel())
-
         if not mask.any():
             experts.gate_up_proj.data[eid] = quantize_asym_groupwise_awq(
                 w_gu_orig, bits=bits, group_size=group_size
@@ -204,72 +234,124 @@ def apply_maple_spqr_moe_layer(
             experts.down_proj.data[eid] = quantize_asym_groupwise_awq(
                 w_dn_orig, bits=bits, group_size=group_size
             ).to(dtype)
-            continue
-
-        tok_idx, k_pos = torch.where(mask)
-        if tok_idx.numel() > max_tokens_per_expert:
-            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
-            tok_idx = tok_idx[pick]
-            k_pos = k_pos[pick]
-
-        rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
-        rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
-        x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
-
-        gu_t = F.linear(x_e, w_gu_orig)
-        g_t, u_t = gu_t.chunk(2, dim=-1)
-        act_t = F.silu(g_t) * u_t
-        y_t = F.linear(act_t, w_dn_orig) * rw.unsqueeze(-1)
-
-        if use_smooth_swiglu:
-            w_gu_work, w_dn_work = apply_smooth_swiglu_expert(w_gu_orig, w_dn_orig, act_t)
         else:
-            w_gu_work, w_dn_work = w_gu_orig, w_dn_orig
+            active_eids.append(eid)
 
-        x_w = x_e * rw_sqrt
-        h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
-        w_gu_q, n_out_gu = apply_spqr_matrix(
-            w_gu_work,
-            h_in,
+    batch_step = _pick_gptq_batch_size(device, gate_w.shape[1])
+    for b_start in range(0, len(active_eids), batch_step):
+        batch_eids = active_eids[b_start : b_start + batch_step]
+        gu_clean_list, gu_meta_list, h_in_list = [], [], []
+        dn_work_list, x_e_list, rw_list, rw_sqrt_list, act_t_list, y_t_list = [], [], [], [], [], []
+        for eid in batch_eids:
+            tok_idx, k_pos = torch.where(top_idx_cpu == eid)
+            if tok_idx.numel() > max_tokens_per_expert:
+                pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
+                tok_idx = tok_idx[pick]
+                k_pos = k_pos[pick]
+
+            rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
+            rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
+            x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
+            w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+            w_dn_orig = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+
+            gu_t = F.linear(x_e, w_gu_orig)
+            g_t, u_t = gu_t.chunk(2, dim=-1)
+            act_t = F.silu(g_t) * u_t
+            y_t = F.linear(act_t, w_dn_orig) * rw.unsqueeze(-1)
+            if use_smooth_swiglu:
+                w_gu_work, w_dn_work = apply_smooth_swiglu_expert(w_gu_orig, w_dn_orig, act_t)
+            else:
+                w_gu_work, w_dn_work = w_gu_orig, w_dn_orig
+
+            x_w = x_e * rw_sqrt
+            h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
+            h_in_sym = 0.5 * (h_in + h_in.T)
+            w_clean, out_idx, w_fp16_flat, n_out = _prepare_spqr_input(w_gu_work, h_in_sym)
+            gu_clean_list.append(w_clean)
+            gu_meta_list.append((out_idx, w_fp16_flat, n_out))
+            h_in_list.append(h_in_sym)
+            dn_work_list.append(w_dn_work)
+            x_e_list.append(x_e)
+            rw_list.append(rw)
+            rw_sqrt_list.append(rw_sqrt)
+            act_t_list.append(act_t)
+            y_t_list.append(y_t)
+
+        gu_q_batch = apply_gptq_batched(
+            torch.stack(gu_clean_list, dim=0),
+            torch.stack(h_in_list, dim=0),
             bits=bits,
             group_size=group_size,
-            outlier_frac=outlier_frac,
             damp_frac=damp_frac,
-            use_actorder=use_actorder,
+            actorder=use_actorder,
+            use_awq_clip=True,
             use_fwht=use_fwht,
             apply_row_rescale=apply_row_rescale,
-        )
+            preserve_exact_zeros=(outlier_frac <= 0.0),
+        ).float()
+        del gu_clean_list, h_in_list
 
-        if recompute_down_hessian or use_smooth_swiglu:
-            gu_q = F.linear(x_e, w_gu_q.float())
-            g_q, u_q = gu_q.chunk(2, dim=-1)
-            act_q = F.silu(g_q) * u_q
-        else:
-            act_q = act_t
-        act_w = act_q * rw_sqrt
-        h_dn = (act_w.T @ act_w) / float(max(1, x_e.shape[0]))
-        w_dn_q, n_out_dn = apply_spqr_matrix(
-            w_dn_work,
-            h_dn,
+        w_gu_q_list = []
+        dn_clean_list, dn_meta_list, h_dn_list = [], [], []
+        for idx in range(len(batch_eids)):
+            out_idx, w_fp16_flat, n_out_gu = gu_meta_list[idx]
+            w_gu_q = gu_q_batch[idx]
+            if out_idx is not None:
+                flat = w_gu_q.reshape(-1).clone()
+                flat[out_idx] = w_fp16_flat[out_idx]
+                w_gu_q = flat.view_as(w_gu_q)
+            w_gu_q_list.append(w_gu_q)
+            total_outliers += n_out_gu
+
+            if recompute_down_hessian or use_smooth_swiglu:
+                gu_q = F.linear(x_e_list[idx], w_gu_q)
+                g_q, u_q = gu_q.chunk(2, dim=-1)
+                act_q = F.silu(g_q) * u_q
+            else:
+                act_q = act_t_list[idx]
+            act_w = act_q * rw_sqrt_list[idx]
+            h_dn = (act_w.T @ act_w) / float(max(1, x_e_list[idx].shape[0]))
+            h_dn_sym = 0.5 * (h_dn + h_dn.T)
+            w_clean_dn, out_idx_dn, w_fp16_dn, n_out_dn = _prepare_spqr_input(dn_work_list[idx], h_dn_sym)
+            dn_clean_list.append(w_clean_dn)
+            dn_meta_list.append((out_idx_dn, w_fp16_dn, n_out_dn))
+            h_dn_list.append(h_dn_sym)
+        del gu_q_batch, gu_meta_list
+
+        dn_q_batch = apply_gptq_batched(
+            torch.stack(dn_clean_list, dim=0),
+            torch.stack(h_dn_list, dim=0),
             bits=bits,
             group_size=group_size,
-            outlier_frac=outlier_frac,
             damp_frac=damp_frac,
-            use_actorder=use_actorder,
+            actorder=use_actorder,
+            use_awq_clip=True,
             use_fwht=use_fwht,
             apply_row_rescale=apply_row_rescale,
-        )
+            preserve_exact_zeros=(outlier_frac <= 0.0),
+        ).float()
+        del dn_clean_list, h_dn_list
 
-        experts.gate_up_proj.data[eid] = w_gu_q.to(dtype)
-        experts.down_proj.data[eid] = w_dn_q.to(dtype)
+        for idx, eid in enumerate(batch_eids):
+            out_idx_dn, w_fp16_dn, n_out_dn = dn_meta_list[idx]
+            w_dn_q = dn_q_batch[idx]
+            if out_idx_dn is not None:
+                flat = w_dn_q.reshape(-1).clone()
+                flat[out_idx_dn] = w_fp16_dn[out_idx_dn]
+                w_dn_q = flat.view_as(w_dn_q)
+            total_outliers += n_out_dn
 
-        gu_s = F.linear(x_e, w_gu_q.float())
-        g_s, u_s = gu_s.chunk(2, dim=-1)
-        y_s = F.linear(F.silu(g_s) * u_s, w_dn_q.float()) * rw.unsqueeze(-1)
-        zero_mse_sum += float(y_t.pow(2).mean().item())
-        post_mse_sum += float((y_t - y_s).pow(2).mean().item())
-        total_outliers += n_out_gu + n_out_dn
-        touched += 1
+            w_gu_q = w_gu_q_list[idx]
+            experts.gate_up_proj.data[eid] = w_gu_q.to(dtype)
+            experts.down_proj.data[eid] = w_dn_q.to(dtype)
+
+            gu_s = F.linear(x_e_list[idx], w_gu_q)
+            g_s, u_s = gu_s.chunk(2, dim=-1)
+            y_s = F.linear(F.silu(g_s) * u_s, w_dn_q) * rw_list[idx].unsqueeze(-1)
+            zero_mse_sum += float(y_t_list[idx].pow(2).mean().item())
+            post_mse_sum += float((y_t_list[idx] - y_s).pow(2).mean().item())
+            touched += 1
 
     realized_frac = float(total_outliers) / float(max(1, total_params))
     byte_info = compute_spqr_effective_bpw(
