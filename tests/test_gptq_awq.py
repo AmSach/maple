@@ -15,6 +15,7 @@ if str(ENGINE_DIR) not in sys.path:
 from maple_gptq_awq import (
     apply_gptq_matrix,
     apply_maple_gptq_awq_layer,
+    apply_smooth_swiglu_expert,
     fwht_last_dim,
     quantize_asym_groupwise_awq,
     quantize_fp8_e4m3_groupwise,
@@ -93,3 +94,30 @@ def test_fp8_and_layer_wrapper_run_cleanly() -> None:
     )
     assert diag["experts_touched"] >= 1.0
     assert diag["relative_output_mse"] < 0.5
+
+
+def test_fwht_linear_parity_and_smooth_swiglu_exact_invariance() -> None:
+    torch.manual_seed(17)
+    x_in = torch.randn(16, 64)
+    w_mat = torch.randn(32, 64)
+    # Rotating both x and W preserves exact inner products: fwht(x) @ fwht(W).T == x @ W.T.
+    y_orig = x_in @ w_mat.T
+    y_rot = fwht_last_dim(x_in) @ fwht_last_dim(w_mat).T
+    assert torch.allclose(y_rot, y_orig, atol=1e-4, rtol=1e-4)
+
+    # Un-rotating q_out stored in W matches runtime fwht(x) @ q_out.T identically.
+    q_out = torch.randn(32, 64)
+    assert torch.allclose(x_in @ fwht_last_dim(q_out).T, fwht_last_dim(x_in) @ q_out.T, atol=1e-4, rtol=1e-4)
+
+    # SmoothSwiGLU scaling between up_proj rows and down_proj cols is mathematically exact.
+    w_gu = torch.randn(64, 64) * 0.1
+    w_dn = torch.randn(64, 32) * 0.1
+    g_t, u_t = (x_in @ w_gu.T).chunk(2, dim=-1)
+    act_t = torch.nn.functional.silu(g_t) * u_t
+    y_sw_orig = act_t @ w_dn.T
+
+    gu_s, dn_s = apply_smooth_swiglu_expert(w_gu, w_dn, act_t, alpha=0.5)
+    g_s, u_s = (x_in @ gu_s.T).chunk(2, dim=-1)
+    act_s = torch.nn.functional.silu(g_s) * u_s
+    y_sw_smooth = act_s @ dn_s.T
+    assert torch.allclose(y_sw_smooth, y_sw_orig, atol=1e-5, rtol=1e-5)

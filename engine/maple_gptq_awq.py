@@ -309,6 +309,34 @@ def apply_gptq_matrix(
     return q_final.to(orig_dtype)
 
 
+def apply_smooth_swiglu_expert(
+    w_gate_up: torch.Tensor,
+    w_down: torch.Tensor,
+    act_e: torch.Tensor,
+    alpha: float = 0.5,
+    scale_min: float = 0.25,
+    scale_max: float = 4.0,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Exact zero-cost `SmoothSwiGLU` migration between `up_proj` rows and `down_proj` columns.
+
+    Mathematical identity (strictly exact because `silu(W_gate x) * (W_up x)` is linear in `W_up`):
+      `up_new[m, :]   = up[m, :] / s_m`
+      `down_new[:, m] = down[:, m] * s_m`
+      `down_new @ (silu(gate x) * (up_new x)) == down @ (silu(gate x) * (up x))`
+    Choosing `s_m = (max|act_m|^alpha) / (max|down[:, m]|^(1 - alpha))` flattens SwiGLU
+    channel outliers before `INT2/INT3/INT4` quantization with zero extra bytes or FLOPs.
+    """
+    d_ff = int(w_down.shape[1])
+    gu_new = w_gate_up.detach().float().clone()
+    dn_new = w_down.detach().float().clone()
+    act_max = act_e.detach().float().abs().amax(dim=0).clamp(min=1e-6)
+    dn_max = dn_new.abs().amax(dim=0).clamp(min=1e-6)
+    scales = (act_max.pow(alpha) / dn_max.pow(1.0 - alpha)).clamp(min=scale_min, max=scale_max)
+    gu_new[d_ff : 2 * d_ff, :] /= scales.unsqueeze(1)
+    dn_new *= scales.unsqueeze(0)
+    return gu_new, dn_new
+
+
 def apply_maple_gptq_awq_layer(
     layer: nn.Module,
     moe_inputs_cpu: Sequence[torch.Tensor],
@@ -323,6 +351,7 @@ def apply_maple_gptq_awq_layer(
     damp_frac: float = 0.01,
     use_actorder: bool = True,
     use_fwht: bool = False,
+    use_smooth_swiglu: bool = False,
     apply_row_rescale: bool = True,
     recompute_down_hessian: bool = True,
     max_tokens_per_expert: int = 4096,
@@ -387,14 +416,20 @@ def apply_maple_gptq_awq_layer(
         act_t = F.silu(g_t) * u_t
         y_t = F.linear(act_t, w_dn_orig) * rw.unsqueeze(-1)
 
+        # Optional exact zero-cost SmoothSwiGLU migration before quantization.
+        if use_smooth_swiglu:
+            w_gu_work, w_dn_work = apply_smooth_swiglu_expert(w_gu_orig, w_dn_orig, act_t)
+        else:
+            w_gu_work, w_dn_work = w_gu_orig, w_dn_orig
+
         if mode == "fp8":
-            w_gu_q = quantize_fp8_e4m3_groupwise(w_gu_orig, group_size=group_size)
-            w_dn_q = quantize_fp8_e4m3_groupwise(w_dn_orig, group_size=group_size)
+            w_gu_q = quantize_fp8_e4m3_groupwise(w_gu_work, group_size=group_size)
+            w_dn_q = quantize_fp8_e4m3_groupwise(w_dn_work, group_size=group_size)
         elif mode == "awq":
             x_w = x_e * rw_sqrt
             h_in_diag = (x_w.pow(2).sum(dim=0)) / float(max(1, x_e.shape[0]))
-            w_gu_q = quantize_asym_groupwise_awq(w_gu_orig, bits=bits, group_size=group_size, h_diag=h_in_diag)
-            if recompute_down_hessian:
+            w_gu_q = quantize_asym_groupwise_awq(w_gu_work, bits=bits, group_size=group_size, h_diag=h_in_diag)
+            if recompute_down_hessian or use_smooth_swiglu:
                 gu_q = F.linear(x_e, w_gu_q)
                 g_q, u_q = gu_q.chunk(2, dim=-1)
                 act_q = F.silu(g_q) * u_q
@@ -402,12 +437,12 @@ def apply_maple_gptq_awq_layer(
                 act_q = act_t
             act_w = act_q * rw_sqrt
             h_dn_diag = (act_w.pow(2).sum(dim=0)) / float(max(1, x_e.shape[0]))
-            w_dn_q = quantize_asym_groupwise_awq(w_dn_orig, bits=bits, group_size=group_size, h_diag=h_dn_diag)
+            w_dn_q = quantize_asym_groupwise_awq(w_dn_work, bits=bits, group_size=group_size, h_diag=h_dn_diag)
         else:
             x_w = x_e * rw_sqrt
             h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
             w_gu_q = apply_gptq_matrix(
-                w_gu_orig,
+                w_gu_work,
                 h_in,
                 bits=bits,
                 group_size=group_size,
@@ -417,7 +452,7 @@ def apply_maple_gptq_awq_layer(
                 use_fwht=use_fwht,
                 apply_row_rescale=apply_row_rescale,
             )
-            if recompute_down_hessian:
+            if recompute_down_hessian or use_smooth_swiglu:
                 gu_q = F.linear(x_e, w_gu_q)
                 g_q, u_q = gu_q.chunk(2, dim=-1)
                 act_q = F.silu(g_q) * u_q
@@ -426,7 +461,7 @@ def apply_maple_gptq_awq_layer(
             act_w = act_q * rw_sqrt
             h_dn = (act_w.T @ act_w) / float(max(1, x_e.shape[0]))
             w_dn_q = apply_gptq_matrix(
-                w_dn_orig,
+                w_dn_work,
                 h_dn,
                 bits=bits,
                 group_size=group_size,

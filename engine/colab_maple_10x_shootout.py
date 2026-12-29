@@ -68,16 +68,16 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "blockobs_64e_7_16", "kind": "blockobs", "keep_n": 7, "bpw_label": 8.0},
     ]
     w4 = [
-        {"name": "awq_int4_64e_g64", "kind": "gptq", "mode": "awq", "bits": 4, "gs": 64, "fwht": False, "bpw_label": 4.3125},
-        {"name": "gptq_awq_int4_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": False, "bpw_label": 4.3125},
-        {"name": "fwht_gptq_int4_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": True, "bpw_label": 4.3125},
+        {"name": "awq_int4_64e_g64", "kind": "gptq", "mode": "awq", "bits": 4, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 4.3125},
+        {"name": "gptq_awq_int4_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 4.3125},
+        {"name": "smooth_fwht_gptq_int4", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 4.3125},
     ]
     w23 = [
-        {"name": "gptq_awq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": False, "bpw_label": 3.2969},
-        {"name": "fwht_gptq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": True, "bpw_label": 3.2969},
+        {"name": "gptq_awq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 3.2969},
+        {"name": "smooth_fwht_gptq_int3", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 3.2969},
         {"name": "flexbit_3_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 3.25, "fwht": False, "bpw_label": 3.25},
-        {"name": "gptq_awq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": False, "bpw_label": 2.2813},
-        {"name": "fwht_gptq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": True, "bpw_label": 2.2813},
+        {"name": "gptq_awq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 2.2813},
+        {"name": "smooth_fwht_gptq_int2", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 2.2813},
         {"name": "flexbit_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "bpw_label": 2.25},
         {"name": "spq_mixed_2_25bpw", "kind": "flexbit", "space": "mixed", "budget_bpw": 2.25, "fwht": False, "bpw_label": 2.25},
         {"name": "flexbit_1_75bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 1.75, "fwht": True, "bpw_label": 1.75},
@@ -157,6 +157,10 @@ def main() -> None:
     parser.add_argument("--model-id", default="allenai/OLMoE-1B-7B-0125-Instruct")
     parser.add_argument("--out-dir", default="/content/maple_10x")
     parser.add_argument("--teacher-cache-dir", default="/content/maple_all_ratios/teacher_layers")
+    parser.add_argument(
+        "--reuse-baseline-json",
+        default="/content/maple_all_ratios/all_ratios_reasoning_gate.json",
+    )
     parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "all"], default="all")
     parser.add_argument("--with-reasoning", action="store_true")
     parser.add_argument("--with-router-fkl", action="store_true")
@@ -197,6 +201,29 @@ def main() -> None:
     if existing.get("baseline"):
         baseline_metrics = existing["baseline"]
         teacher_dom_lp = _compute_or_load_teacher_dom_lp(model, eval_suite, teacher_lp_path, device)
+    elif args.reuse_baseline_json and Path(args.reuse_baseline_json).exists():
+        reused = json.loads(Path(args.reuse_baseline_json).read_text(encoding="utf-8"))
+        if reused.get("baseline"):
+            baseline_metrics = reused["baseline"]
+            log_message(f"Reused verified baseline from {args.reuse_baseline_json} (skipped 10-min eval)")
+            teacher_dom_lp = _compute_or_load_teacher_dom_lp(model, eval_suite, teacher_lp_path, device)
+            report_path.write_text(
+                json.dumps({"model_id": args.model_id, "wave": args.wave, "baseline": baseline_metrics, "results": []}, indent=2),
+                encoding="utf-8",
+            )
+        else:
+            baseline_metrics, teacher_dom_lp = evaluate_full_benchmark(
+                model, tokenizer, eval_suite, None, device, ppl_batch_size=2, mcq_batch_size=4
+            )
+            if teacher_dom_lp is not None:
+                torch.save(teacher_dom_lp, teacher_lp_path)
+            baseline_metrics["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
+            if args.with_reasoning:
+                baseline_metrics["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
+            report_path.write_text(
+                json.dumps({"model_id": args.model_id, "wave": args.wave, "baseline": baseline_metrics, "results": []}, indent=2),
+                encoding="utf-8",
+            )
     else:
         baseline_metrics, teacher_dom_lp = evaluate_full_benchmark(
             model, tokenizer, eval_suite, None, device, ppl_batch_size=2, mcq_batch_size=4
@@ -318,6 +345,7 @@ def main() -> None:
                     group_size=int(spec["gs"]),
                     mode=str(spec["mode"]),
                     use_fwht=bool(spec.get("fwht", False)),
+                    use_smooth_swiglu=bool(spec.get("smooth", False)),
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 realized_layer_bpws.append(float(spec["bpw_label"]))
