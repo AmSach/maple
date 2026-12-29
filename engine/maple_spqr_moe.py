@@ -90,24 +90,11 @@ def apply_spqr_matrix(
     device = w_orig.device
 
     h_sym = 0.5 * (hessian.detach().float() + hessian.detach().float().T).to(device)
-    w_q = apply_gptq_matrix(
-        w_orig,
-        h_sym,
-        bits=bits,
-        group_size=group_size,
-        damp_frac=damp_frac,
-        actorder=use_actorder,
-        use_awq_clip=True,
-        use_fwht=use_fwht,
-        apply_row_rescale=apply_row_rescale,
-    ).float()
-
+    # Step 1: Identify exact FP16 outlier coordinates BEFORE GPTQ so spikes never blow up
+    # the per-group quantization scale or smear large residuals into neighboring normal weights.
     num_outliers = int(round(max(0.0, float(outlier_frac)) * float(w_orig.numel())))
-    if num_outliers <= 0:
-        return w_q.to(orig_dtype), 0
-    num_outliers = min(num_outliers, int(w_orig.numel()))
+    num_outliers = min(max(0, num_outliers), int(w_orig.numel()))
 
-    # Prefer exact OBS inverse-Hessian diagonal sensitivity when well-conditioned.
     diag_h = torch.clamp(h_sym.diagonal(), min=1e-10)
     mean_d = max(float(diag_h.mean().item()), 1e-10)
     try:
@@ -120,15 +107,42 @@ def apply_spqr_matrix(
     except RuntimeError:
         col_weight = diag_h
 
-    sensitivity = (w_orig - w_q).pow(2) * col_weight.view(1, -1)
-    flat_sens = sensitivity.reshape(-1)
-    top_idx = torch.topk(flat_sens, k=num_outliers, largest=True).indices
+    w_for_gptq = w_orig.clone()
+    outlier_idx = None
+    w_orig_fp16_flat = w_orig.to(torch.float16).float().reshape(-1)
+    if num_outliers > 0:
+        # Fast pre-quantization proxy to spot outliers that hurt Hessian-weighted error most.
+        w_pre_q = quantize_asym_groupwise_awq(
+            w_orig, bits=bits, group_size=group_size, h_diag=diag_h, preserve_exact_zeros=False
+        ).float()
+        sensitivity = (w_orig - w_pre_q).pow(2) * col_weight.view(1, -1)
+        outlier_idx = torch.topk(sensitivity.reshape(-1), k=num_outliers, largest=True).indices
+        # Zero outlier slots inside GPTQ input so remaining 99% get tight, crisp quantization bins.
+        # (Use a flat copy without mutating w_orig so final restoration stays exact.)
+        flat_clean = w_for_gptq.reshape(-1)
+        flat_clean[outlier_idx] = 0.0
+        w_for_gptq = flat_clean.view(out_dim, in_dim)
 
-    # Store exact FP16-rounded original weights at preserved outlier coordinates.
-    w_out = w_q.reshape(-1).clone()
-    w_orig_fp16 = w_orig.to(torch.float16).float().reshape(-1)
-    w_out[top_idx] = w_orig_fp16[top_idx]
-    return w_out.view(out_dim, in_dim).to(orig_dtype), num_outliers
+    # Step 2: Quantize the outlier-free base matrix with FWHT + g^2-GPTQ + AWQ clip search.
+    w_q = apply_gptq_matrix(
+        w_for_gptq,
+        h_sym,
+        bits=bits,
+        group_size=group_size,
+        damp_frac=damp_frac,
+        actorder=use_actorder,
+        use_awq_clip=True,
+        use_fwht=use_fwht,
+        apply_row_rescale=apply_row_rescale,
+        preserve_exact_zeros=(num_outliers == 0),
+    ).float()
+
+    # Step 3: Restore exact FP16 outlier values at preserved coordinates.
+    if outlier_idx is not None:
+        w_out = w_q.reshape(-1).clone()
+        w_out[outlier_idx] = w_orig_fp16_flat[outlier_idx]
+        return w_out.view(out_dim, in_dim).to(orig_dtype), num_outliers
+    return w_q.to(orig_dtype), 0
 
 
 def apply_maple_spqr_moe_layer(
