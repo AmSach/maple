@@ -142,6 +142,7 @@ def merge_experts_inplace_from_clusters(
     dtype: torch.dtype,
     min_merge_cosine: float = -1.0,
     repr_unit: np.ndarray | None = None,
+    keep_orig_gate: bool = False,
 ) -> List[int]:
     """Frequency-weighted parameter merge per cluster, slicing `gate` & `experts` physically.
 
@@ -193,8 +194,9 @@ def merge_experts_inplace_from_clusters(
             new_dn[loc_i] = dn_acc.to(dtype)
 
         # Free old tensors first to stay safe on 15 GiB T4.
-        gate.weight = nn.Parameter(new_gate.contiguous())
-        gate.num_experts = num_kept
+        if not keep_orig_gate:
+            gate.weight = nn.Parameter(new_gate.contiguous())
+            gate.num_experts = num_kept
         experts.gate_up_proj = nn.Parameter(new_gu.contiguous())
         experts.down_proj = nn.Parameter(new_dn.contiguous())
         experts.num_experts = num_kept
