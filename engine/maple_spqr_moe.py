@@ -162,19 +162,28 @@ def apply_maple_spqr_moe_layer(
     use_smooth_swiglu: bool = True,
     apply_row_rescale: bool = False,
     recompute_down_hessian: bool = True,
-    max_tokens_per_expert: int = 4096,
+    max_tokens_per_expert: int = 2048,
 ) -> Dict[str, float]:
     """Compress one `transformers 5.24.1` fused 3D MoE layer using `MAPLE-SpQR-MoE`."""
     mlp = layer.mlp
     experts = mlp.experts
     gate_w = mlp.gate.weight.detach().to(device=device, dtype=torch.float32)
 
-    x_list = [t.to(device=device, dtype=torch.float32).reshape(-1, gate_w.shape[1]) for t in moe_inputs_cpu]
-    x_all = torch.cat(x_list, dim=0)
-    logits = F.linear(x_all, gate_w)
-    probs = F.softmax(logits, dim=-1)
-    top_val, top_idx = torch.topk(probs, k=top_k, dim=-1)
-    top_val = top_val / top_val.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+    x_all_cpu = torch.cat(
+        [t.detach().to(device="cpu", dtype=torch.float16).reshape(-1, gate_w.shape[1]) for t in moe_inputs_cpu],
+        dim=0,
+    )
+    tv_parts, ti_parts = [], []
+    for start in range(0, x_all_cpu.shape[0], 4096):
+        chunk = x_all_cpu[start : start + 4096].to(device=device, dtype=torch.float32)
+        probs = F.softmax(F.linear(chunk, gate_w), dim=-1)
+        tv, ti = torch.topk(probs, k=top_k, dim=-1)
+        tv = tv / tv.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+        tv_parts.append(tv.cpu())
+        ti_parts.append(ti.cpu())
+    top_val_cpu = torch.cat(tv_parts, dim=0)
+    top_idx_cpu = torch.cat(ti_parts, dim=0)
+    del tv_parts, ti_parts
 
     total_outliers = 0
     total_params = 0
@@ -183,7 +192,7 @@ def apply_maple_spqr_moe_layer(
     touched = 0
 
     for eid in range(num_experts):
-        mask = top_idx == eid
+        mask = top_idx_cpu == eid
         w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
         w_dn_orig = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
         total_params += int(w_gu_orig.numel() + w_dn_orig.numel())
@@ -199,13 +208,13 @@ def apply_maple_spqr_moe_layer(
 
         tok_idx, k_pos = torch.where(mask)
         if tok_idx.numel() > max_tokens_per_expert:
-            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert, device=device).long()
+            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
             tok_idx = tok_idx[pick]
             k_pos = k_pos[pick]
 
-        rw = top_val[tok_idx, k_pos].clamp(min=1e-6)
+        rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
         rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
-        x_e = x_all[tok_idx]
+        x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
 
         gu_t = F.linear(x_e, w_gu_orig)
         g_t, u_t = gu_t.chunk(2, dim=-1)

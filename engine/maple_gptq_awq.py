@@ -354,7 +354,7 @@ def apply_maple_gptq_awq_layer(
     use_smooth_swiglu: bool = False,
     apply_row_rescale: bool = True,
     recompute_down_hessian: bool = True,
-    max_tokens_per_expert: int = 4096,
+    max_tokens_per_expert: int = 2048,
 ) -> Dict[str, float]:
     """Quantize one `transformers 5.24.1` MoE layer (`gate_up_proj`, `down_proj`) with `g^2` weighting.
 
@@ -367,19 +367,30 @@ def apply_maple_gptq_awq_layer(
     experts = mlp.experts
     gate_w = mlp.gate.weight.detach().to(device=device, dtype=torch.float32)
 
-    x_list = [t.to(device=device, dtype=torch.float32).reshape(-1, gate_w.shape[1]) for t in moe_inputs_cpu]
-    x_all = torch.cat(x_list, dim=0)
-    logits = F.linear(x_all, gate_w)
-    probs = F.softmax(logits, dim=-1)
-    top_val, top_idx = torch.topk(probs, k=top_k, dim=-1)
-    top_val = top_val / top_val.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+    # Keep full calibration buffer on CPU (~512 MiB saved on tight 15 GiB GPUs); stream routing chunks.
+    x_all_cpu = torch.cat(
+        [t.detach().to(device="cpu", dtype=torch.float16).reshape(-1, gate_w.shape[1]) for t in moe_inputs_cpu],
+        dim=0,
+    )
+    top_val_parts: List[torch.Tensor] = []
+    top_idx_parts: List[torch.Tensor] = []
+    for start in range(0, x_all_cpu.shape[0], 4096):
+        chunk = x_all_cpu[start : start + 4096].to(device=device, dtype=torch.float32)
+        probs = F.softmax(F.linear(chunk, gate_w), dim=-1)
+        tv, ti = torch.topk(probs, k=top_k, dim=-1)
+        tv = tv / tv.sum(dim=-1, keepdim=True).clamp(min=1e-8)
+        top_val_parts.append(tv.cpu())
+        top_idx_parts.append(ti.cpu())
+    top_val_cpu = torch.cat(top_val_parts, dim=0)
+    top_idx_cpu = torch.cat(top_idx_parts, dim=0)
+    del top_val_parts, top_idx_parts
 
     zero_mse_sum = 0.0
     post_mse_sum = 0.0
     touched = 0
 
     for eid in range(num_experts):
-        mask = top_idx == eid
+        mask = top_idx_cpu == eid
         if not mask.any():
             # Fallback unweighted quant for unvisited tail experts.
             if mode == "fp8":
@@ -400,13 +411,13 @@ def apply_maple_gptq_awq_layer(
 
         tok_idx, k_pos = torch.where(mask)
         if tok_idx.numel() > max_tokens_per_expert:
-            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert, device=device).long()
+            pick = torch.linspace(0, tok_idx.numel() - 1, max_tokens_per_expert).long()
             tok_idx = tok_idx[pick]
             k_pos = k_pos[pick]
 
-        rw = top_val[tok_idx, k_pos].clamp(min=1e-6)
+        rw = top_val_cpu[tok_idx, k_pos].clamp(min=1e-6).to(device=device, dtype=torch.float32)
         rw_sqrt = rw.pow(0.5 * float(router_weight_power)).unsqueeze(-1)
-        x_e = x_all[tok_idx]
+        x_e = x_all_cpu[tok_idx].to(device=device, dtype=torch.float32)
 
         # Teacher output for this expert.
         w_gu_orig = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
