@@ -201,7 +201,18 @@ def _generate_batched_greedy(
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token_id = pad_id
     free_gb = (torch.cuda.mem_get_info(device)[0] / (1024 ** 3)) if device.type == "cuda" else 4.0
-    batch_size = 8 if free_gb >= 6.0 else (4 if free_gb >= 1.5 else 2)
+    if free_gb >= 40.0:
+        batch_size = 40
+    elif free_gb >= 20.0:
+        batch_size = 24
+    elif free_gb >= 10.0:
+        batch_size = 16
+    elif free_gb >= 6.0:
+        batch_size = 8
+    elif free_gb >= 1.5:
+        batch_size = 4
+    else:
+        batch_size = 2
     outputs: List[Tuple[List[int], str]] = []
     try:
         with torch.no_grad():

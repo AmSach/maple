@@ -72,8 +72,16 @@ def apply_block16_obs_refit(
     eye_k = torch.eye(keep_n, dtype=torch.float32, device=w_orig.device).unsqueeze(0)
     eye_m = torch.eye(group_m, dtype=torch.float32, device=w_orig.device).unsqueeze(0)
     num_drop = group_m - keep_n
-    # Cap batch size at ~16,384 (out_dim * chunk_groups) so peak scratch stays <50 MiB on 15 GiB GPUs.
-    chunk_groups = max(1, min(num_groups, 16384 // max(1, out_dim)))
+    # Scale chunk batch dynamically with free GPU VRAM (16k rows on tight T4, 64k+ on A100/H100/L4).
+    max_batch_rows = 16384
+    if w_orig.device.type == "cuda":
+        free_bytes, _ = torch.cuda.mem_get_info(w_orig.device)
+        free_gb = free_bytes / (1024 ** 3)
+        if free_gb >= 24.0:
+            max_batch_rows = 131072
+        elif free_gb >= 10.0:
+            max_batch_rows = 65536
+    chunk_groups = max(1, min(num_groups, max_batch_rows // max(1, out_dim)))
 
     for g0 in range(0, num_groups, chunk_groups):
         g1 = min(g0 + chunk_groups, num_groups)

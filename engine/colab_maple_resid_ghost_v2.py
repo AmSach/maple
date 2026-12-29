@@ -201,9 +201,13 @@ def apply_joint_ghost_rescale(
 
 
 def pick_auto_eval_batches(device: torch.device) -> Tuple[int, int]:
-    """Pack free VRAM safely up toward ~85-90% during 32E evaluation for 2x-3x speed."""
+    """Pack free VRAM safely up toward ~85-90% during evaluation (scales from 15 GiB T4 to 80 GiB H100/A100)."""
     free_bytes, _total = torch.cuda.mem_get_info(device)
     free_gb = free_bytes / (1024 ** 3)
+    if free_gb >= 40.0:
+        return 32, 128
+    if free_gb >= 20.0:
+        return 20, 80
     if free_gb >= 12.0:
         return 12, 48
     if free_gb >= 5.0:
