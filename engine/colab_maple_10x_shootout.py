@@ -60,6 +60,7 @@ from maple_flexbit_spq import (
 from maple_flexnm_plus import apply_maple_flexnm_plus_layer
 from maple_gptq_awq import apply_maple_gptq_awq_layer
 from maple_seq_compensate import SequentialCompConfig
+from maple_spqr_moe import apply_maple_spqr_moe_layer, compute_spqr_effective_bpw
 
 
 def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
@@ -76,9 +77,11 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
     w23 = [
         {"name": "gptq_awq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 3.2969},
         {"name": "smooth_fwht_gptq_int3", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 3.2969},
+        {"name": "spqr_int3_0_5pct_fwht", "kind": "spqr", "bits": 3, "gs": 64, "outlier_frac": 0.005, "fwht": True, "smooth": True},
         {"name": "flexbit_3_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 3.25, "fwht": False, "bpw_label": 3.25},
         {"name": "gptq_awq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": False, "smooth": False, "bpw_label": 2.2813},
         {"name": "smooth_fwht_gptq_int2", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": True, "smooth": True, "bpw_label": 2.2813},
+        {"name": "spqr_int2_1_0pct_fwht", "kind": "spqr", "bits": 2, "gs": 64, "outlier_frac": 0.01, "fwht": True, "smooth": True},
         {"name": "flexbit_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "bpw_label": 2.25},
         {"name": "spq_mixed_2_25bpw", "kind": "flexbit", "space": "mixed", "budget_bpw": 2.25, "fwht": False, "bpw_label": 2.25},
         {"name": "flexbit_1_75bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 1.75, "fwht": True, "bpw_label": 1.75},
@@ -350,6 +353,23 @@ def main() -> None:
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 realized_layer_bpws.append(float(spec["bpw_label"]))
+            elif spec["kind"] == "spqr":
+                sp_diag = apply_maple_spqr_moe_layer(
+                    layer,
+                    mi_l,
+                    num_experts=num_experts,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    bits=int(spec["bits"]),
+                    group_size=int(spec["gs"]),
+                    outlier_frac=float(spec["outlier_frac"]),
+                    use_fwht=bool(spec.get("fwht", True)),
+                    use_smooth_swiglu=bool(spec.get("smooth", True)),
+                    apply_row_rescale=False,
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(sp_diag["effective_bpw"]))
             elif spec["kind"] == "blockobs":
                 apply_maple_flexnm_plus_layer(
                     layer,
