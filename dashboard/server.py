@@ -250,11 +250,18 @@ def _load_gram_matrix(layer_idx: int) -> Dict[str, Any]:
     cos_mat = np.clip(gram / (diag[:, None] * diag[None, :]), -1.0, 1.0)
     np.fill_diagonal(cos_mat, 1.0)
     off = cos_mat[np.triu_indices(cos_mat.shape[0], k=1)]
+    tri_r, tri_c = np.triu_indices(cos_mat.shape[0], k=1)
+    top_idx = np.argsort(-off)[:8]
+    top_pairs = [
+        {"a": int(tri_r[idx]), "b": int(tri_c[idx]), "cos": round(float(off[idx]), 3)}
+        for idx in top_idx
+    ]
     out = {
         "layer": safe_idx,
         "size": int(cos_mat.shape[0]),
         "max_offdiag": round(float(off.max()), 3),
         "mean_offdiag": round(float(off.mean()), 3),
+        "top_pairs": top_pairs,
         "matrix": [[round(float(v), 2) for v in row] for row in cos_mat],
     }
     with _CACHE_LOCK:
@@ -287,6 +294,8 @@ def _parse_colab_log(log_path: Path) -> Dict[str, Any]:
     oom_warnings = 0
     completed_lines = 0
     last_ts = ""
+    layer_events: List[Dict[str, Any]] = []
+    last_layer_elapsed = 0.0
 
     layer_re = re.compile(r"\[([a-zA-Z0-9_]+)\]\s+L(\d+)/(\d+)\s+done\s+\(([\d.]+)s elapsed\)")
     done_re = re.compile(r"\[\d{2}:\d{2}:\d{2}\s+UTC\]\s+([a-zA-Z0-9_]+)\s+\|\s+bpw=")
@@ -294,8 +303,9 @@ def _parse_colab_log(log_path: Path) -> Dict[str, Any]:
 
     for line in clean_lines:
         ts_m = ts_re.search(line)
+        cur_ts = ts_m.group(1) if ts_m else last_ts
         if ts_m:
-            last_ts = ts_m.group(1)
+            last_ts = cur_ts
         if "memory mapping failed with OOM" in line:
             oom_warnings += 1
         lay_m = layer_re.search(line)
@@ -303,22 +313,37 @@ def _parse_colab_log(log_path: Path) -> Dict[str, Any]:
             active_model = lay_m.group(1)
             layer_done = int(lay_m.group(2)) + 1
             layer_total = int(lay_m.group(3)) + 1
+            last_layer_elapsed = float(lay_m.group(4))
             stage = "building" if layer_done < layer_total else "evaluating"
+            layer_events.append(
+                {
+                    "model": active_model,
+                    "layer": layer_done,
+                    "elapsed_s": round(last_layer_elapsed, 1),
+                    "utc": cur_ts,
+                }
+            )
         d_m = done_re.search(line)
         if d_m:
             completed_lines += 1
             if d_m.group(1) == active_model:
                 stage = "next_model"
 
+    mtime_val = log_path.stat().st_mtime
+    sec_per_layer = round(last_layer_elapsed / max(layer_done, 1), 1) if layer_done > 0 else 0.0
     return {
         "found": True,
         "log_file": log_path.name,
-        "mtime_epoch": round(log_path.stat().st_mtime, 1),
+        "mtime_epoch": round(mtime_val, 1),
+        "log_age_sec": round(max(0.0, time.time() - mtime_val), 1),
         "last_utc": last_ts,
         "active_model": active_model,
         "stage": stage,
         "layer_done": layer_done,
         "layer_total": layer_total,
+        "elapsed_s": round(last_layer_elapsed, 1),
+        "sec_per_layer": sec_per_layer,
+        "layer_events": layer_events[-18:],
         "oom_warnings": oom_warnings,
         "completed_in_log": completed_lines,
         "tail": clean_lines[-18:],
@@ -458,6 +483,7 @@ def _collect_all_runs() -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
                 "humaneval_pct": _safe_num(ext.get("humaneval_pct")),
                 "prompt_loop_pct": _safe_num(ext.get("prompt_loop_pct")),
                 "build_sec": _safe_num(row.get("build_sec")),
+                "eval_sec": _safe_num(row.get("eval_sec")),
                 "gradient_steps": int(row.get("gradient_steps", 0) or 0),
                 "simulated": src_id.startswith("10x_"),
                 "alloc_summary": row.get("alloc_summary") or {},
