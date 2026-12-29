@@ -130,10 +130,14 @@ def apply_maple_24h_to_layer(
         layer, moe_inputs_cpu, num_experts, top_k, device, dtype, router_weight_power=router_weight_power
     )
 
-    # Step 2: Compress gate_up_proj in B=8 batches (~8x faster via contiguous baddbmm_!).
+    # Step 2: Auto-pack batch_e from free GPU VRAM (4 on T4 15 GiB, 8 on L4, 16 on A100!).
     zeros = 0
     total = 0
-    batch_e = 4
+    if device.type == "cuda":
+        free_gb = torch.cuda.mem_get_info(device)[0] / (1024 ** 3)
+        batch_e = 16 if free_gb >= 20.0 else (8 if free_gb >= 8.0 else 4)
+    else:
+        batch_e = 4
     if use_sparsegpt:
         for e0 in range(0, num_experts, batch_e):
             e1 = min(e0 + batch_e, num_experts)

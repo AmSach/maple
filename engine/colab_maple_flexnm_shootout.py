@@ -92,11 +92,13 @@ def main() -> None:
 
     # All 64 experts stay intact on EVERY layer -> 0 dropped experts, 0 routing drift!
     pat_48_38: List[Tuple[int, int]] = [(4, 8)] * 8 + [(3, 8)] * 8
+    # Also test 3:8 early + 4:8 late ablation? No, keep sensitive L0-L7 denser first + test uniform 7:16 + 2:4 + 3:8!
     specs: List[Dict[str, Any]] = [
         {"name": "maple_flexnm_wanda_7_16", "patterns": [(7, 16)] * 16, "sgpt": False, "rw": 0.0, "recomp": False, "seq": False, "alpha": False},
         {"name": "maple_flexnm_7_16_rw", "patterns": [(7, 16)] * 16, "sgpt": True, "rw": 2.0, "recomp": True, "seq": True, "alpha": True},
+        {"name": "maple_flexnm_7_16_unw", "patterns": [(7, 16)] * 16, "sgpt": True, "rw": 0.0, "recomp": False, "seq": True, "alpha": True},
         {"name": "maple_flexnm_48_38_rw", "patterns": pat_48_38, "sgpt": True, "rw": 2.0, "recomp": True, "seq": True, "alpha": True},
-        {"name": "maple_flexnm_48_38_unw", "patterns": pat_48_38, "sgpt": True, "rw": 0.0, "recomp": False, "seq": True, "alpha": True},
+        {"name": "maple_24h_64e_2_4_rw", "patterns": [(2, 4)] * 16, "sgpt": True, "rw": 2.0, "recomp": True, "seq": True, "alpha": True},
         {"name": "maple_flexnm_3_8_rw", "patterns": [(3, 8)] * 16, "sgpt": True, "rw": 2.0, "recomp": True, "seq": True, "alpha": True},
     ]
 
@@ -130,6 +132,7 @@ def main() -> None:
                         mi_l.append(mi_t[0].detach().cpu())
                         tg_l.append((ho_t[0] - aa_t[0]).to(torch.float16).cpu())
 
+            t_li = time.time()
             z_pct = apply_maple_24h_to_layer(
                 layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
                 router_weight_power=float(spec["rw"]), recompute_down_hessian=bool(spec["recomp"]),
@@ -138,6 +141,8 @@ def main() -> None:
             zero_avg += z_pct / num_layers
             if spec["alpha"]:
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+            if li in (0, 7, 15):
+                log_message(f"    [{spec['name']}] L{li:02d} done in {time.time()-t_li:.1f}s (zero={z_pct:.2f}%)")
 
             if sequential and li + 1 < num_layers:
                 nxt_s = []
@@ -157,9 +162,11 @@ def main() -> None:
         )
         wt2_1024 = compute_wt2_1024(model, tokenizer, device)
         nnz_pct = round(100.0 - zero_avg, 2)
-        byte_pct = exact_bitmap_fp16_byte_pct(nnz_pct)
+        is_24 = all(p == (2, 4) for p in spec["patterns"])
+        byte_pct = round(100.0 * ((nnz_pct / 100.0) * 16.0 + 1.0) / 16.0, 2)  # exact 1b/orig for BOTH 2:4 (56.25%) & N:M bitmap (50.00% / 43.75%)
         entry = {
             "name": spec["name"],
+            "pattern_tag": "2:4" if is_24 else f"{spec['patterns'][0][0]}:{spec['patterns'][0][1]}",
             "nnz_pct_of_orig": nnz_pct,
             "total_fp16_bytes_pct": byte_pct,
             "build_sec": build_sec,

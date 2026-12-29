@@ -54,3 +54,20 @@ def test_maple_24h_enforces_exact_24_and_beats_unweighted_on_skewed_gates() -> N
     assert zero_pct >= 50.0
     assert torch.isfinite(layer.mlp.experts.gate_up_proj).all()
     assert torch.isfinite(layer.mlp.experts.down_proj).all()
+
+
+def test_flexnm_7_16_and_3_8_exact_nnz_patterns() -> None:
+    torch.manual_seed(29)
+    for keep_n, group_m in ((7, 16), (4, 8), (3, 8)):
+        layer = _TinyLayer(num_e=2, h_dim=32, inter_dim=16)
+        moe_inputs = [torch.randn(32, 32) for _ in range(2)]
+        zero_pct = apply_maple_24h_to_layer(
+            layer, moe_inputs, num_experts=2, top_k=2, device=torch.device("cpu"), dtype=torch.float32,
+            router_weight_power=2.0, recompute_down_hessian=True, use_sparsegpt=True, damp_frac=0.01,
+            n_m_pattern=(keep_n, group_m),
+        )
+        expected_zero = 100.0 * (group_m - keep_n) / group_m
+        assert zero_pct >= expected_zero - 1e-3, f"Pattern {keep_n}:{group_m} got zero_pct={zero_pct:.2f} < {expected_zero:.2f}"
+        assert torch.isfinite(layer.mlp.experts.gate_up_proj).all()
+        assert torch.isfinite(layer.mlp.experts.down_proj).all()
+
