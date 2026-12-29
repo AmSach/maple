@@ -104,8 +104,9 @@ Verified end-to-end on `allenai/OLMoE-1B-7B-0125-Instruct` (`all_ratios_reasonin
 | Unpruned `64E` | `16.000` (`100%`) | `11.4821` | `9.6393` | `61.89%` | `77.33%` | `56.14%` | `60.0%` | `2.5%` | `56.67%` | `0.0%` | - |
 | `dense_32e_maple_seq_a` | `8.000` (`50.0%`) | `28.5888` | `18.0800` | `49.64%` | `68.0%` | `35.67%` | `7.5%` | `5.0%` | `13.33%` | `12.5%` | `300.2s` |
 | `flexnm_64e_7_16_wanda` | `8.000` (`50.0%`) | `16.4482` | `12.4384` | `57.14%` | `77.33%` | `44.44%` | `40.0%` | `12.5%` | `13.33%` | `12.5%` | `242.6s` |
+| `flexnm_plus_7_16_obs` | `8.000` (`50.0%`) | `16.1704` | `12.1162` | `57.97%` | `79.33%` | `46.78%` | `32.5%` | `10.0%` | `10.0%` | `37.5%` | `1422.8s` |
 
-Key finding: keeping all `64/64` experts alive via `7:16` bitmap sparsity ties unpruned `PIQA` (`77.33%`) and yields **`5.33x` higher `GSM8K`** (`40.0%` vs `7.5%`) than whole-expert `32E` pruning at identical bytes, yet exact code generation (`HumanEval=13.33%`) and repetition loops (`12.5%`) remain broken under `43.75%` NNZ pruning. This directly motivates `MAPLE-10x` (`64E FP8 E4M3` / `INT8` at `8.25-8.38 bpw`, `SmoothSwiGLU + FWHT + g^2-GPTQ` at `4.31/3.30/2.28 bpw`, and `MAPLE-FlexBit`/`MAPLE-SpQ` byte-honest Pareto allocation).
+Key finding: keeping all `64/64` experts alive via `7:16` bitmap sparsity beats whole-expert `32E` pruning overwhelmingly on static accuracy (`BlockOBS-7x7` reaches `WT2_1024=16.1704`, `6-MCQ=57.97%`, `MMLU=46.78%`, and `PIQA=79.33%` beating unpruned `64E` by `+2.0` pts; `Wanda 7:16` achieves **`5.33x` higher `GSM8K`** than `32E` at `40.0%` vs `7.5%`). Yet ALL `50%`-sparse FP16 pruning breaks exact greedy code generation (`HumanEval=10.0%-13.33%` vs `56.67%`) and inflates repetition loops (`12.5%-37.5%` vs `0.0%`); `RowRescale` sharpened logits into looping attractors (`prompt_loop` rose `12.5% -> 37.5%`). This directly motivates `MAPLE-10x` (`64E FP8 E4M3` / `INT8` at `8.25-8.38 bpw`, `SmoothSwiGLU + FWHT + g^2-GPTQ` at `4.31/3.30/2.28 bpw`, and `MAPLE-FlexBit`/`MAPLE-SpQ` byte-honest Pareto allocation).
 
 ## External Literature Reference (Different 8-Task Harness - Do NOT Mix Raw!)
 
