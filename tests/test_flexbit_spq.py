@@ -15,10 +15,12 @@ if str(ENGINE_DIR) not in sys.path:
 
 from maple_flexbit_spq import (
     FLEXBIT_DENSE_STATES,
+    FLEXBIT_SAFE_STATES,
     SPQ_MIXED_STATES,
     FlexBitState,
     apply_flexbit_spq_layer,
     estimate_expert_flexbit_curves,
+    normalize_hub_robust_curves,
     solve_flexbit_spq_allocation,
 )
 
@@ -85,3 +87,47 @@ def test_flexbit_and_spq_budget_allocation_and_layer_apply() -> None:
     assert d_sum["realized_bpw"] <= 3.0 + 1e-4
     # Hot expert 0 must get equal or higher precision than cold expert 1.
     assert FLEXBIT_DENSE_STATES[d_chosen[0]].exact_bpw() >= FLEXBIT_DENSE_STATES[d_chosen[1]].exact_bpw()
+
+
+def test_hub_robust_normalization_prevents_layer_starvation() -> None:
+    # Layer 0 has one super-hub holding 97.1% of raw energy (matching real OLMoE L02).
+    raw_curves = np.array(
+        [
+            [0.971, 0.30, 0.12, 0.04, 0.005],
+            [0.010, 0.004, 0.0015, 0.0005, 0.00005],
+            [0.010, 0.004, 0.0015, 0.0005, 0.00005],
+            [0.009, 0.0036, 0.0013, 0.0004, 0.00004],
+            [0.25, 0.10, 0.04, 0.012, 0.001],
+            [0.25, 0.10, 0.04, 0.012, 0.001],
+            [0.25, 0.10, 0.04, 0.012, 0.001],
+            [0.25, 0.10, 0.04, 0.012, 0.001],
+        ],
+        dtype=np.float64,
+    )
+    rob = normalize_hub_robust_curves(raw_curves, num_layers=2, experts_per_layer=4)
+    assert rob.shape == raw_curves.shape
+    chosen, summary = solve_flexbit_spq_allocation(
+        raw_curves,
+        states=FLEXBIT_DENSE_STATES,
+        budget_bpw_total=3.25,
+        num_layers=2,
+        experts_per_layer=4,
+        min_kept_per_layer=4,
+        hub_robust=True,
+    )
+    assert summary["kept_expert_pct"] == 100.0
+    assert all(FLEXBIT_DENSE_STATES[idx].keep_n > 0 for idx in chosen)
+
+    # Safe >=INT3 state space keeps every expert at INT3 or above.
+    safe_curves = raw_curves[:, 2:]
+    safe_chosen, safe_sum = solve_flexbit_spq_allocation(
+        safe_curves,
+        states=FLEXBIT_SAFE_STATES,
+        budget_bpw_total=3.6,
+        num_layers=2,
+        experts_per_layer=4,
+        min_kept_per_layer=4,
+        hub_robust=True,
+    )
+    assert safe_sum["realized_bpw"] <= 3.6 + 1e-4
+    assert all(FLEXBIT_SAFE_STATES[idx].weight_bits >= 3 for idx in safe_chosen)

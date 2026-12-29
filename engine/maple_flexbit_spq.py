@@ -78,6 +78,13 @@ FLEXBIT_DENSE_STATES: Tuple[FlexBitState, ...] = (
     FlexBitState(16, 8, asym=False, is_fp8=True),
 )
 
+# Safe >=INT3 mixed-precision floor: prevents catastrophic dropped/INT2 tail-expert compounding.
+FLEXBIT_SAFE_STATES: Tuple[FlexBitState, ...] = (
+    FlexBitState(16, 3, asym=True),
+    FlexBitState(16, 4, asym=True),
+    FlexBitState(16, 8, asym=False, is_fp8=True),
+)
+
 SPQ_MIXED_STATES: Tuple[FlexBitState, ...] = (
     FlexBitState(0, 0, asym=False),
     FlexBitState(16, 2, asym=True),
@@ -191,6 +198,38 @@ def estimate_expert_flexbit_curves(
     return curves
 
 
+def normalize_hub_robust_curves(
+    error_curves: np.ndarray,
+    num_layers: int,
+    experts_per_layer: int,
+    weight_clip_low: float = 0.25,
+    weight_clip_high: float = 4.0,
+) -> np.ndarray:
+    """Prevent single super-hub experts (e.g. L02 carrying 97.1% raw energy) from starving a layer.
+
+    Step 1: Divide each expert's row by its own column-0 (drop) energy so all experts compete on
+            fractional error reduction in `[0, 1]` instead of unclipped raw energy spikes.
+    Step 2: Multiply gently by `sqrt(clip(col0 / layer_median, 0.25, 4.0))` so heavier experts
+            still receive priority without allowing one hub expert to zero out the other 63.
+    """
+    out = np.asarray(error_curves, dtype=np.float64).copy()
+    n_total = out.shape[0]
+    for li in range(num_layers):
+        start = li * experts_per_layer
+        end = min(start + experts_per_layer, n_total)
+        if start >= end:
+            break
+        block = out[start:end]
+        col0 = block[:, 0]
+        positive = col0[col0 > 0.0]
+        med = float(np.median(positive)) if positive.size > 0 else 1.0
+        med = max(med, 1e-12)
+        rel_err = block / np.maximum(col0[:, None], 1e-12)
+        hub_weight = np.clip(col0 / med, weight_clip_low, weight_clip_high) ** 0.5
+        out[start:end] = rel_err * hub_weight[:, None]
+    return out
+
+
 def solve_flexbit_spq_allocation(
     error_curves: np.ndarray,
     states: Sequence[FlexBitState],
@@ -198,19 +237,28 @@ def solve_flexbit_spq_allocation(
     num_layers: int = 1,
     experts_per_layer: Optional[int] = None,
     min_kept_per_layer: int = 8,
+    hub_robust: bool = False,
 ) -> Tuple[List[int], Dict[str, float]]:
     """Allocate one `(keep_n, bits)` state per expert under strict `budget_bpw_total`.
 
-    Step 1: Sort states by increasing exact byte cost (`exact_bpw()`).
-    Step 2: Ensure at least `min_kept_per_layer` active experts in every layer (cheapest nonzero
+    Step 1: Optionally apply `normalize_hub_robust_curves` so a single super-hub cannot starve
+            an entire layer under global knapsack ranking.
+    Step 2: Sort states by increasing exact byte cost (`exact_bpw()`).
+    Step 3: Ensure at least `min_kept_per_layer` active experts in every layer (cheapest nonzero
             state) so routing can never starve a layer completely.
-    Step 3: Repeatedly pick the single expert upgrade `(cur -> nxt)` with the largest true
+    Step 4: Repeatedly pick the single expert upgrade `(cur -> nxt)` with the largest true
             distortion reduction per extra bit (`(err_cur - err_nxt) / (bpw_nxt - bpw_cur)`)
             until the strict global byte budget is exhausted.
     """
     n_total, n_states = error_curves.shape
     if n_states != len(states):
         raise ValueError(f"Mismatch: curves has {n_states} cols vs {len(states)} states")
+    e_per_l = experts_per_layer if experts_per_layer is not None else (n_total // max(1, num_layers))
+    work_curves = (
+        normalize_hub_robust_curves(error_curves, num_layers=num_layers, experts_per_layer=e_per_l)
+        if hub_robust
+        else error_curves
+    )
     order = sorted(range(n_states), key=lambda idx: states[idx].exact_bpw())
     costs = [states[idx].exact_bpw() for idx in order]
     pos_in_order = [0] * n_total
@@ -218,7 +266,6 @@ def solve_flexbit_spq_allocation(
     budget_sum = float(budget_bpw_total) * float(n_total)
 
     # Guarantee minimum active experts per layer before free Lagrangian upgrades.
-    e_per_l = experts_per_layer if experts_per_layer is not None else (n_total // max(1, num_layers))
     first_nonzero_pos = next((p for p, idx in enumerate(order) if states[idx].keep_n > 0), 0)
     if min_kept_per_layer > 0 and first_nonzero_pos > 0:
         for li in range(num_layers):
@@ -226,7 +273,7 @@ def solve_flexbit_spq_allocation(
             end = min(start + e_per_l, n_total)
             layer_ids = list(range(start, end))
             layer_ids.sort(
-                key=lambda eid: float(error_curves[eid, order[0]] - error_curves[eid, order[first_nonzero_pos]]),
+                key=lambda eid: float(work_curves[eid, order[0]] - work_curves[eid, order[first_nonzero_pos]]),
                 reverse=True,
             )
             for eid in layer_ids[: min(min_kept_per_layer, len(layer_ids))]:
@@ -242,13 +289,13 @@ def solve_flexbit_spq_allocation(
         best_new_pos = -1
         for eid in range(n_total):
             cur_p = pos_in_order[eid]
-            cur_err = float(error_curves[eid, order[cur_p]])
+            cur_err = float(work_curves[eid, order[cur_p]])
             cur_cost = costs[cur_p]
             for nxt_p in range(cur_p + 1, n_states):
                 delta_cost = costs[nxt_p] - cur_cost
                 if delta_cost <= 1e-9 or used_bpw + delta_cost > budget_sum + 1e-9:
                     continue
-                gain = cur_err - float(error_curves[eid, order[nxt_p]])
+                gain = cur_err - float(work_curves[eid, order[nxt_p]])
                 if gain <= 0.0:
                     continue
                 ratio = gain / delta_cost
