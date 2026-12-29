@@ -158,6 +158,7 @@ def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "flexnm_plus_7_16_obs", "kind": "blockobs", "keep_n": 7, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
         {"name": "elastic_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": False},
         {"name": "elastic_glob_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
+        {"name": "elastic_glob_8bpw_blockobs", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "blockobs": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "elastic_glob_8bpw_rw", "kind": "elastic", "budget_bpw": 8.0, "sgpt": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "flexnm_64e_5_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 5, "sgpt": False, "rw": 0.0, "wbits": 16},
         {"name": "flexnm_plus_5_16_obs", "kind": "blockobs", "keep_n": 5, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
@@ -179,6 +180,7 @@ def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "quant_48e_6_16_int4_g64", "kind": "fixed_nm", "keep_k": 48, "keep_n": 6, "sgpt": False, "rw": 2.0, "wbits": 4},
         {"name": "quant_64e_7_16_int2_g64", "kind": "fixed_nm", "keep_k": 64, "keep_n": 7, "sgpt": False, "rw": 2.0, "wbits": 2},
         {"name": "quant_glob_2_1bpw_int4_w", "kind": "elastic", "budget_bpw": 2.125, "sgpt": False, "rw": 2.0, "wbits": 4, "global_alloc": True},
+        {"name": "quant_glob_2_1bpw_int4_obs", "kind": "elastic", "budget_bpw": 2.125, "sgpt": False, "blockobs": True, "rw": 2.0, "wbits": 4, "global_alloc": True},
         {"name": "quant_glob_2_1bpw_int4_rw", "kind": "elastic", "budget_bpw": 2.125, "sgpt": True, "rw": 2.0, "wbits": 4, "global_alloc": True},
         {"name": "quant_glob_3_1bpw_int4_w", "kind": "elastic", "budget_bpw": 3.125, "sgpt": False, "rw": 2.0, "wbits": 4, "global_alloc": True},
     ]
@@ -194,6 +196,7 @@ def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
             {"name": "dense_32e_maple_seq_a", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": False, "wbits": 16},
             {"name": "flexnm_64e_7_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 7, "sgpt": False, "rw": 0.0, "wbits": 16},
             {"name": "flexnm_plus_7_16_obs", "kind": "blockobs", "keep_n": 7, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
+            {"name": "elastic_glob_8bpw_blockobs", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "blockobs": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
             {"name": "elastic_glob_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
             {"name": "dpma_32e_fast", "kind": "dpma", "keep_k": 32, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
             {"name": "quant_32e_maple_int4_g64", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": False, "wbits": 4},
@@ -481,10 +484,15 @@ def main() -> None:
                 apply_mixed_nm_and_quant_to_layer(
                     layer, mi_l, per_exp_levels, top_k=top_k, device=device, dtype=load_dtype,
                     group_m=16, use_sparsegpt=bool(spec["sgpt"]), router_weight_power=float(spec["rw"]),
-                    recompute_down_hessian=bool(spec["sgpt"]), quant_bits=wbits, quant_group_size=64,
+                    recompute_down_hessian=bool(spec["sgpt"] or spec.get("blockobs", False)),
+                    quant_bits=wbits, quant_group_size=64,
+                    use_blockobs=bool(spec.get("blockobs", False)),
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend(per_exp_levels)
+
+            if li in (0, 7, 15):
+                log_message(f"    [{spec['name']}] L{li:02d}/{num_layers - 1:02d} done ({time.time() - t0:.1f}s elapsed)")
 
             elif spec["kind"] == "elastic":
                 if global_plan is not None:
@@ -503,10 +511,15 @@ def main() -> None:
                 apply_mixed_nm_and_quant_to_layer(
                     layer, mi_l, per_exp_levels, top_k=top_k, device=device, dtype=load_dtype,
                     group_m=16, use_sparsegpt=bool(spec["sgpt"]), router_weight_power=float(spec["rw"]),
-                    recompute_down_hessian=bool(spec["sgpt"]), quant_bits=wbits, quant_group_size=64,
+                    recompute_down_hessian=bool(spec["sgpt"] or spec.get("blockobs", False)),
+                    quant_bits=wbits, quant_group_size=64,
+                    use_blockobs=bool(spec.get("blockobs", False)),
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend(per_exp_levels)
+
+            if li in (0, 7, 15):
+                log_message(f"    [{spec['name']}] L{li:02d}/{num_layers - 1:02d} done ({time.time() - t0:.1f}s elapsed)")
 
             if li + 1 < num_layers:
                 nxt_s = []

@@ -423,16 +423,19 @@ def apply_mixed_nm_and_quant_to_layer(
     damp_frac: float = 0.01,
     quant_bits: int = 16,
     quant_group_size: int = 64,
+    use_blockobs: bool = False,
 ) -> Dict[str, float]:
     """Apply per-expert `(0=drop | n:16 | 16=dense)` compression + optional group quantization.
 
     Uses exact `g^p`-weighted Hessians grouped by identical `keep_n` so batched Cholesky
-    `SparseGPT` runs at full GPU speed even when every expert has a custom `n_e:16` density!
+    `SparseGPT` or `BlockOBS-7x7 + RowRescale` runs cleanly even when every expert has a
+    custom `n_e:16` density!
     """
+    from maple_flexnm_plus import apply_block16_obs_refit
     from maple_sparse24_router import accumulate_router_weighted_hessians
 
     # Step 1: Collect exact g^p-weighted diagonals (fast, 100x less RAM) for Wanda,
-    # or full [in_dim, in_dim] Hessians for block-Cholesky SparseGPT.
+    # or full [in_dim, in_dim] Hessians for block-Cholesky SparseGPT / BlockOBS.
     experts = layer.mlp.experts
     num_experts = int(experts.down_proj.shape[0])
     gate_w = layer.mlp.gate.weight.float()
@@ -443,7 +446,7 @@ def apply_mixed_nm_and_quant_to_layer(
     hess_a: Optional[List[torch.Tensor]] = None
     diag_x_only: Optional[torch.Tensor] = None
     diag_a_only: Optional[torch.Tensor] = None
-    if use_sparsegpt:
+    if use_sparsegpt or use_blockobs:
         hess_x, hess_a = accumulate_router_weighted_hessians(
             layer, moe_inputs_cpu, num_experts, top_k, device, dtype, router_weight_power=router_weight_power
         )
@@ -493,7 +496,17 @@ def apply_mixed_nm_and_quant_to_layer(
     # Step 3: Prune gate_up_proj grouped by `keep_n`.
     for keep_n, eids in sorted(by_keep_n.items()):
         pattern = (keep_n, group_m)
-        if use_sparsegpt:
+        if use_blockobs:
+            assert hess_x is not None
+            for eid in eids:
+                gu_new = apply_block16_obs_refit(
+                    experts.gate_up_proj.data[eid], hess_x[eid].to(device),
+                    keep_n=keep_n, ridge_frac=0.02, apply_row_rescale=True,
+                )
+                experts.gate_up_proj.data[eid] = gu_new
+                zeros_total += int((gu_new == 0).sum().item())
+                elems_total += int(gu_new.numel())
+        elif use_sparsegpt:
             assert hess_x is not None
             for start in range(0, len(eids), batch_e):
                 chunk_eids = eids[start : start + batch_e]
@@ -518,7 +531,7 @@ def apply_mixed_nm_and_quant_to_layer(
     del hess_x, diag_x_only
 
     # Step 4: Optional post-gate_up Hessian refresh for down_proj error absorption.
-    if recompute_down_hessian and use_sparsegpt and len(by_keep_n) > 0:
+    if recompute_down_hessian and (use_sparsegpt or use_blockobs) and len(by_keep_n) > 0:
         partial_set = {e for eids in by_keep_n.values() for e in eids}
         hess_a_post = {eid: torch.zeros((inter_dim, inter_dim), dtype=torch.float32) for eid in partial_set}
         with torch.no_grad():
@@ -546,7 +559,17 @@ def apply_mixed_nm_and_quant_to_layer(
     # Step 5: Prune down_proj grouped by `keep_n`.
     for keep_n, eids in sorted(by_keep_n.items()):
         pattern = (keep_n, group_m)
-        if use_sparsegpt:
+        if use_blockobs:
+            assert hess_a is not None
+            for eid in eids:
+                dn_new = apply_block16_obs_refit(
+                    experts.down_proj.data[eid], hess_a[eid].to(device),
+                    keep_n=keep_n, ridge_frac=0.02, apply_row_rescale=True,
+                )
+                experts.down_proj.data[eid] = dn_new
+                zeros_total += int((dn_new == 0).sum().item())
+                elems_total += int(dn_new.numel())
+        elif use_sparsegpt:
             assert hess_a is not None
             for start in range(0, len(eids), batch_e):
                 chunk_eids = eids[start : start + batch_e]
