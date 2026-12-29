@@ -37,3 +37,41 @@ def test_msmoe_and_hcsmoe_cluster_invariants() -> None:
     assert sorted(m for cl in ms for m in cl) == list(range(8))
     for pair in ([0, 1], [2, 3], [4, 5], [6, 7]):
         assert sorted(pair) in [sorted(c) for c in ms]
+
+
+def test_slice_experts_and_gate_inplace_modes() -> None:
+    """Verify _slice_experts_and_gate_inplace handles both slice_gate=True and slice_gate=False."""
+    import torch.nn as nn
+    from colab_maple_all_ratios_shootout import _slice_experts_and_gate_inplace
+
+    class DummyExperts(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.gate_up_proj = nn.Parameter(torch.randn(8, 16, 4))
+            self.down_proj = nn.Parameter(torch.randn(8, 4, 8))
+            self.num_experts = 8
+
+    class DummyGate(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.weight = nn.Parameter(torch.randn(8, 4))
+            self.num_experts = 8
+
+    class DummyLayer(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.mlp = nn.Module()
+            self.mlp.experts = DummyExperts()
+            self.mlp.gate = DummyGate()
+
+    layer_keep_gate = DummyLayer()
+    _slice_experts_and_gate_inplace(layer_keep_gate, [0, 2, 5, 7], torch.device("cpu"), slice_gate=False)
+    assert layer_keep_gate.mlp.experts.num_experts == 4
+    assert layer_keep_gate.mlp.gate.num_experts == 8
+    assert layer_keep_gate.mlp.gate.weight.shape[0] == 8
+
+    layer_slice_gate = DummyLayer()
+    _slice_experts_and_gate_inplace(layer_slice_gate, [0, 2, 5, 7], torch.device("cpu"), slice_gate=True)
+    assert layer_slice_gate.mlp.experts.num_experts == 4
+    assert layer_slice_gate.mlp.gate.num_experts == 4
+    assert layer_slice_gate.mlp.gate.weight.shape[0] == 4

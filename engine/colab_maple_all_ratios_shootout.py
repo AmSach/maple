@@ -55,6 +55,8 @@ from colab_maple_zero_train_suite import (
     save_teacher_layers_to_disk,
 )
 from maple_dpma_baseline import DPMAConfig, DPMAMoeWrapper, apply_dpma_forward_to_layer
+from maple_flexnm_kernel import benchmark_flexnm_cuda
+from maple_flexnm_plus import apply_maple_flexnm_plus_layer
 from maple_elastic import (
     DEFAULT_ELASTIC_LEVELS,
     apply_mixed_nm_and_quant_to_layer,
@@ -78,6 +80,21 @@ from maple_seq_compensate import SequentialCompConfig
 from maple_v2_solver import solve_layer_pruning
 
 
+def _slice_experts_and_gate_inplace(
+    layer: nn.Module,
+    keep_indices: List[int],
+    device: torch.device,
+    slice_gate: bool = True,
+) -> None:
+    """Slice `experts` (via 3-arg `_slice_keep_experts_inplace`) and optionally `gate.weight`."""
+    _slice_keep_experts_inplace(layer, keep_indices, device)
+    if slice_gate:
+        idx_t = torch.tensor(keep_indices, dtype=torch.long, device=device)
+        new_gate = layer.mlp.gate.weight.data[idx_t].contiguous()
+        layer.mlp.gate.weight = nn.Parameter(new_gate)
+        layer.mlp.gate.num_experts = len(keep_indices)
+
+
 def _apply_closed_form_absorb_wrapper(
     layer: nn.Module,
     keep_indices: Sequence[int],
@@ -92,7 +109,7 @@ def _apply_closed_form_absorb_wrapper(
     fwd_mat = torch.zeros((num_experts, num_experts), dtype=torch.float32)
     for eid in range(num_experts):
         fwd_mat[eid, int(targets[eid])] = float(gains[eid])
-    _slice_keep_experts_inplace(layer, list(keep_indices), num_experts, device, dtype)
+    _slice_experts_and_gate_inplace(layer, list(keep_indices), device, slice_gate=False)
     layer.mlp = DPMAMoeWrapper(layer.mlp, keep_indices, fwd_mat, top_k=top_k).to(device)
 
 
@@ -134,17 +151,21 @@ def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
 
     elastic_fp16_specs: List[Dict[str, Any]] = [
         {"name": "flexnm_64e_11_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 11, "sgpt": False, "rw": 0.0, "wbits": 16},
+        {"name": "flexnm_plus_11_16_obs", "kind": "blockobs", "keep_n": 11, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
         {"name": "elastic_12bpw_wanda", "kind": "elastic", "budget_bpw": 12.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": False},
         {"name": "elastic_glob_12bpw_wanda", "kind": "elastic", "budget_bpw": 12.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "flexnm_64e_7_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 7, "sgpt": False, "rw": 0.0, "wbits": 16},
+        {"name": "flexnm_plus_7_16_obs", "kind": "blockobs", "keep_n": 7, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
         {"name": "elastic_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": False},
         {"name": "elastic_glob_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "elastic_glob_8bpw_rw", "kind": "elastic", "budget_bpw": 8.0, "sgpt": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "flexnm_64e_5_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 5, "sgpt": False, "rw": 0.0, "wbits": 16},
+        {"name": "flexnm_plus_5_16_obs", "kind": "blockobs", "keep_n": 5, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
         {"name": "hybrid_48e_7_16_wanda", "kind": "fixed_nm", "keep_k": 48, "keep_n": 7, "sgpt": False, "rw": 2.0, "wbits": 16},
         {"name": "elastic_glob_6bpw_wanda", "kind": "elastic", "budget_bpw": 6.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "elastic_glob_6bpw_rw", "kind": "elastic", "budget_bpw": 6.0, "sgpt": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "flexnm_64e_3_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 3, "sgpt": False, "rw": 0.0, "wbits": 16},
+        {"name": "flexnm_plus_3_16_obs", "kind": "blockobs", "keep_n": 3, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
         {"name": "hybrid_32e_7_16_wanda", "kind": "fixed_nm", "keep_k": 32, "keep_n": 7, "sgpt": False, "rw": 2.0, "wbits": 16},
         {"name": "elastic_glob_4bpw_wanda", "kind": "elastic", "budget_bpw": 4.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
         {"name": "elastic_glob_4bpw_rw", "kind": "elastic", "budget_bpw": 4.0, "sgpt": True, "rw": 2.0, "wbits": 16, "global_alloc": True},
@@ -172,6 +193,7 @@ def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
         return [
             {"name": "dense_32e_maple_seq_a", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": False, "wbits": 16},
             {"name": "flexnm_64e_7_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 7, "sgpt": False, "rw": 0.0, "wbits": 16},
+            {"name": "flexnm_plus_7_16_obs", "kind": "blockobs", "keep_n": 7, "rw": 2.0, "recomp": True, "row_rescale": True, "alpha": True, "wbits": 16},
             {"name": "elastic_glob_8bpw_wanda", "kind": "elastic", "budget_bpw": 8.0, "sgpt": False, "rw": 2.0, "wbits": 16, "global_alloc": True},
             {"name": "dpma_32e_fast", "kind": "dpma", "keep_k": 32, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
             {"name": "quant_32e_maple_int4_g64", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": False, "wbits": 4},
@@ -279,6 +301,16 @@ def main() -> None:
         "results": list(existing.get("results", [])),
     }
 
+    if args.wave == "reasoning_gate" and not existing.get("kernel_benchmarks"):
+        k_bench: Dict[str, Any] = {}
+        try:
+            k_bench["2048x2048_7_16"] = benchmark_flexnm_cuda(2048, 2048, keep_n=7)
+            k_bench["1024x2048_7_16"] = benchmark_flexnm_cuda(1024, 2048, keep_n=7)
+        except (RuntimeError, ImportError, OSError) as exc:
+            k_bench["degraded_signals"] = [f"triton_bench_failed:{exc}"]
+        report["kernel_benchmarks"] = k_bench
+        log_message(f"KERNEL BENCHMARKS: {k_bench}")
+
     for spec in active_specs:
         if spec["name"] in done_names:
             continue
@@ -332,7 +364,7 @@ def main() -> None:
                     if spec["absorb"]:
                         _apply_closed_form_absorb_wrapper(layer, keep_idx, stats.gram[0], num_experts, top_k, device, load_dtype)
                     else:
-                        _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                        _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=True)
                         _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 _quantize_all_experts_inplace(layer, bits=wbits, group_size=64)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
@@ -341,7 +373,7 @@ def main() -> None:
                 keep_k = int(spec["keep_k"])
                 _, _, ean_scores = compute_expert_repr_and_freq(layer, mi_l, num_experts, top_k, device, load_dtype)
                 keep_idx = sorted(int(i) for i in np.argsort(-ean_scores)[:keep_k].tolist())
-                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=True)
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
 
@@ -349,7 +381,7 @@ def main() -> None:
                 keep_k = int(spec["keep_k"])
                 _, hope_f_mat = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
                 keep_idx, _, _ = solve_hope_slsqp_qp(hope_f_mat, num_prune=num_experts - keep_k)
-                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=True)
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
 
@@ -360,7 +392,7 @@ def main() -> None:
                     layer, aa_l, mi_l, consumer_gamma, consumer_eps, num_experts, top_k, device, load_dtype
                 )
                 keep_idx = solve_fn_independent_keep(fn_scores, target_experts=keep_k)
-                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=True)
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
 
@@ -384,7 +416,7 @@ def main() -> None:
                     layer, mi_l, keep_budget_k=keep_k, num_experts=num_experts, top_k=top_k,
                     device=device, dtype=load_dtype, steps=int(spec.get("steps", 140)),
                 )
-                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=True)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
 
             elif spec["kind"] == "guard_merge_abs":
@@ -402,6 +434,7 @@ def main() -> None:
                 merge_experts_inplace_from_clusters(
                     layer, clusters, counts, device, load_dtype,
                     min_merge_cosine=float(spec.get("cos_min", 0.65)), repr_unit=repr_unit,
+                    keep_orig_gate=True,
                 )
                 fwd_mat = torch.zeros((num_experts, num_experts), dtype=torch.float32)
                 for eid in range(num_experts):
@@ -419,9 +452,22 @@ def main() -> None:
                     layer, mi_l, keep_budget_k=int(spec["keep_k"]), num_experts=num_experts,
                     top_k=top_k, device=device, dtype=load_dtype, cfg=dpma_cfg, max_calib_tokens=1024,
                 )
-                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _slice_experts_and_gate_inplace(layer, keep_idx, device, slice_gate=False)
                 layer.mlp = DPMAMoeWrapper(layer.mlp, keep_idx, fwd_mat, top_k=top_k).to(device)
                 all_levels_used.extend([16] * int(spec["keep_k"]) + [0] * (num_experts - int(spec["keep_k"])))
+
+            elif spec["kind"] == "blockobs":
+                keep_n = int(spec["keep_n"])
+                apply_maple_flexnm_plus_layer(
+                    layer, mi_l, num_experts=num_experts, top_k=top_k, device=device, dtype=load_dtype,
+                    keep_n=keep_n, router_weight_power=float(spec.get("rw", 2.0)),
+                    ridge_frac=float(spec.get("ridge_frac", 0.02)),
+                    apply_row_rescale=bool(spec.get("row_rescale", True)),
+                    recompute_down_hessian=bool(spec.get("recomp", True)),
+                )
+                if spec.get("alpha", True):
+                    _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                all_levels_used.extend([keep_n] * num_experts)
 
             elif spec["kind"] == "fixed_nm":
                 keep_k = int(spec["keep_k"])
