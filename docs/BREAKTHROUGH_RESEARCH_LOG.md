@@ -73,14 +73,25 @@ Target: Achieve a **2x-5x error-reduction breakthrough** over existing zero-trai
 3. **Why full-matrix `down_proj` Ridge (`lam=0.10`) overfit earlier (`WT2_256 = 110.8`):**
    - Fitting `[1024, 2048]` per expert on only `~2,000` routed tokens (`N/p = 2`) exploded variance. Any `down_proj` healing needs proper GCV / 2-fold OOF Ridge tuning or low-rank / pooled shrinkage.
 
-## Active Queue & Next Novel Hypotheses
-1. **LIVE (`maple_v5_breakthrough`, `resid_ghost_v2`):**
-   - `maple_resid_c1_r64`, `c4_r32`, `maple_v2_c8_r64`, `maple_resid_c8_r64`, `c8_r64_js`, `c8_r128_js`, `c16_r64_js` + exact real `OOF R^2` across all `1,024` experts.
-2. **NEXT (`EXP-W`, Highest Upside - Zero-Training Neuron-Width & Heterogeneous-Width Compression):**
-   - Keep **exact 50% total SwiGLU neurons (`32,768` neurons/layer)** - IDENTICAL compression ratio as `32x1024` AND **50% lower active MLP FLOPs per token**!
-   - Variant W1: **Uniform `64 x 512`** (`inter=512` per expert, stock `OlmoeConfig`, zero custom kernel!) ranked by exact activation-weighted norm `E_m = sum_t (g_{t,e} a_{t,m})^2 ||d_m||^2` + **zero-heal** vs **per-expert `down_proj` Ridge (`lam` selected by exact GCV/LOO!)** vs **per-expert scalar `alpha`**.
-   - Variant W2: **Heterogeneous DP width `inter_e` (`sum_e inter_e = 32,768`, e.g., multiples of `64` or `128`)** via exact knapsack DP minimizing total layer residual MSE (high-load/high-rank experts keep `768-1024`, redundant experts shrink to `128-384` or `0`!).
-   - Variant W3: **Coupled Cross-Expert `down_proj` Ridge + Residual Healing (`sequential`)**: heal *after* slicing every layer so downstream layers see clean activations, testing **both** per-expert **activation-whitened** `down_proj` Ridge (`W_d <- (A^T A + lam I)^{-1} A^T Y_target`) AND **cross-expert shared-error** healing.
-   - Variant W4: **Neuron-Coherence / Pairwise Redundancy Pruning (`MAPLE-NeuronGram`)** inside each expert (greedy/Schur/2-opt on exact `[inter, inter]` neuron Gram instead of independent magnitude!).
-   - Variant W5: **`MAPLE-SwiGLU-Harvest` (Nonlinear Cross-Expert Super-Ghost)** for the `32x1024` fixed-expert track (`32E + M` top kurtosis/residual SwiGLU neurons harvested from the 32 dropped experts + Ridge `down_proj`, benchmarked fairly against keeping `33E` / `34E`).
-   - Variant W6: **`MAPLE-Fold` (Zero-Extra-Byte Coupled Low-Rank `down_proj` Absorption)** for pure `32x1024` (`+0.000%` extra bytes).
+## Breakthrough Verified Summary (2026-12-29, Zero Training, Byte-Honest Accounting)
+All three sparse-expert/N:M candidates cleared the 2x-5x error-reduction bar on `allenai/OLMoE-1B-7B-0125-Instruct` (vs unpruned `64E`: `WT2_1024=11.48`, `domPPL=9.64`, `KLD=0.000`, `MCQ=61.89%`):
+
+- **`maple_flexnm_wanda_7_16`** (`64/64` experts alive, `7:16` = `43.75%` NNZ = **exact `50.00%` FP16 + 1-bit bitmap bytes**, zero Hessian, `468s` build):
+  - `WT2_1024 = 17.34` (`+5.86` excess): **5.15x less** than faithful `FN-Prune` (`41.65`, `+30.17`), **3.58x less** than published `FN-Prune` (`32.48`, `+21.00`), **2.18x less** than `MAPLE-Seq` (`24.23`, `+12.75`).
+  - `domPPL = 12.62` (`+2.98` excess): **7.00x less** than faithful `FN-Prune` (`30.51`, `+20.87`), **2.68x less** than `MAPLE-Seq` (`17.63`, `+7.99`).
+  - `KLD = 0.6451` (**2.30x lower** than `FN-Prune 1.486`, **1.52x lower** than `MAPLE-Seq 0.980`) | `Top-1 = 75.35%`.
+  - `6-MCQ avg = 57.64%` (`-4.25` pts): **4.48x less** drop than faithful `FN-Prune` (`42.86%`, `-19.03`), **2.56x less** drop than `MAPLE-Seq` (`51.00%`, `-10.89`).
+- **`maple_24h_56e_unif_rw`** (`56E` uniform + `g^2` router-weighted `SparseGPT 2:4` + post-`gate_up` refresh + seq + `alpha_e` = **`49.22%` strict FP16 + 4-bit metadata bytes**, strictly smaller than dense `32E` `50.00%`):
+  - `WT2_1024 = 18.39` (`+6.91` excess): **4.37x less** than faithful `FN-Prune`, **3.04x less** than published `FN-Prune`, **1.85x less** than `MAPLE-Seq`.
+  - `domPPL = 12.74` (`+3.10` excess): **6.73x less** than faithful `FN-Prune`, **2.58x less** than `MAPLE-Seq`.
+  - `KLD = 0.6547` | `Top-1 = 74.87%` | `6-MCQ avg = 57.03%` (`-4.86` pts, **3.92x less** loss than `FN-Prune`, **2.24x less** loss than `MAPLE-Seq`).
+  - Controlled `56E Flex` ablation proved router-weighted `g^2` + post-`gate_up` refresh (`maple_24h_56e_flex_rw`) beat unweighted `SparseGPT 2:4` (`maple_24h_56e_flex_unw`) on **5/6 metrics** (`WT2_1024 20.33 vs 20.63`, `WT2_256 32.98 vs 34.19`, `KLD 0.695 vs 0.700`, `Top1 74.44% vs 73.58%`, `MCQ 56.47% vs 55.67%`).
+- **`wanda_24_bal`** (Hardware `2:4`, `64/64` experts alive, `50.0%` NNZ = `56.25%` FP16 + metadata):
+  - `WT2_1024 = 18.23` | `domPPL = 12.76` | `KLD = 0.6717` | `6-MCQ avg = 59.14%` (`-2.75` pts, **6.92x less** loss than `FN-Prune`; `ARC-E 68.5%` beat unpruned `66.5%`).
+
+## Honest Engineering Trade-Offs & Next Frontier
+1. **Runtime kernel requirement (do not misrepresent):** Dense `32E` (`MAPLE-Seq`, `WT2_1024=24.23`, `MCQ=51.00%`) runs unmodified in stock `llama.cpp`, `vLLM`, `SGLang`, and `Transformers` with 50% lower active MLP FLOPs. `MAPLE-24H` (`56E` + `2:4`, `49.22%` bytes) runs on NVIDIA Tensor Core `2:4` (`cuSPARSELt` / `Marlin-2:4`), and `MAPLE-FlexNM` (`64E` + `7:16` bitmap, `50.00%` bytes) needs a packed 1-bit bitmap matmul kernel (`~8` lines Triton/CUDA) and executes `64E` active routes.
+2. **Next queued GPU runs (Colab `186.36` units left, `0` active sessions):**
+   - Finish `maple_flexnm_7_16_rw` (`g^2` router-weighted `SparseGPT` + refresh on `7:16` bitmap, targeting `WT2_1024 ~ 14.5-15.5`, `MCQ ~ 59%+`) and `maple_flexnm_3_8_rw` (`43.75%` total FP16+bitmap bytes!) once higher-VRAM Colab runtimes (`A100`/`L4`/`T4-HM`) open up.
+   - Build a benchmarked packed `7:16` bitmap CUDA/Triton kernel (plus custom `llama.cpp`/GGUF loader path or `vLLM` Marlin `2:4` export) and scale winners to `Qwen3-30B-A3B`, `Qwen4-35B-A3B`, `Gemma-4-26B-A4B`, and `gpt-oss-20b`.
+   - Test `MAPLE-GateLS` + `FlexE` on dense `32E` for users who specifically need stock dense GGUF checkpoints without sparse kernels.
