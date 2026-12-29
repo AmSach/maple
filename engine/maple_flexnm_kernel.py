@@ -213,17 +213,131 @@ if TRITON_AVAILABLE:
         tl.store(y_ptr + rows, acc.to(tl.float16), mask=r_valid)
 
 
+_CUDA_FLEXNM_EXT = None
+_CUDA_FLEXNM_TRIED = False
+
+
+def _get_cuda_flexnm_ext():
+    """Compile and cache the 128-bit coalesced `uint4` CUDA GEMV extension for `7:16`."""
+    global _CUDA_FLEXNM_EXT, _CUDA_FLEXNM_TRIED
+    if _CUDA_FLEXNM_TRIED:
+        return _CUDA_FLEXNM_EXT
+    _CUDA_FLEXNM_TRIED = True
+    if not torch.cuda.is_available():
+        return None
+    try:
+        from torch.utils.cpp_extension import load_inline
+
+        cuda_src = r"""
+#include <cuda_fp16.h>
+#include <torch/extension.h>
+
+__global__ void flexnm_7_16_gemv_kernel(
+    const __half* __restrict__ x,
+    const uint4* __restrict__ w_u4,
+    __half* __restrict__ y,
+    int out_dim,
+    int in_dim,
+    int num_groups
+) {
+    extern __shared__ __half s_x[];
+    for (int i = threadIdx.x; i < in_dim; i += blockDim.x) {
+        s_x[i] = x[i];
+    }
+    __syncthreads();
+
+    int warp_id = threadIdx.x >> 5;
+    int lane = threadIdx.x & 31;
+    int r = blockIdx.x * 4 + warp_id;
+    if (r >= out_dim) return;
+
+    const uint4* row_u4 = w_u4 + (size_t)r * (size_t)num_groups;
+    float acc = 0.0f;
+
+    for (int g = lane; g < num_groups; g += 32) {
+        uint4 chunk = row_u4[g];
+        const uint16_t* raw = reinterpret_cast<const uint16_t*>(&chunk);
+        uint32_t m = (uint32_t)raw[0];
+        const __half* vals = reinterpret_cast<const __half*>(&raw[1]);
+        const __half* xg = s_x + (g << 4);
+
+        #pragma unroll
+        for (int k = 0; k < 7; ++k) {
+            int bit = __ffs(m) - 1;
+            if (bit >= 0) {
+                acc = fmaf(__half2float(vals[k]), __half2float(xg[bit]), acc);
+                m &= (m - 1);
+            }
+        }
+    }
+
+    #pragma unroll
+    for (int offset = 16; offset > 0; offset >>= 1) {
+        acc += __shfl_down_sync(0xffffffff, acc, offset);
+    }
+    if (lane == 0) {
+        y[r] = __float2half(acc);
+    }
+}
+
+torch::Tensor flexnm_7_16_gemv_cuda(torch::Tensor x, torch::Tensor w_interleaved) {
+    int out_dim = w_interleaved.size(0);
+    int num_groups = w_interleaved.size(1);
+    int in_dim = num_groups * 16;
+    auto y = torch::empty({out_dim}, x.options());
+    int blocks = (out_dim + 3) / 4;
+    size_t smem = (size_t)in_dim * sizeof(__half);
+    flexnm_7_16_gemv_kernel<<<blocks, 128, smem>>>(
+        reinterpret_cast<const __half*>(x.data_ptr<at::Half>()),
+        reinterpret_cast<const uint4*>(w_interleaved.data_ptr<int16_t>()),
+        reinterpret_cast<__half*>(y.data_ptr<at::Half>()),
+        out_dim,
+        in_dim,
+        num_groups
+    );
+    return y;
+}
+"""
+        _CUDA_FLEXNM_EXT = load_inline(
+            name="maple_flexnm_7_16_ext",
+            cpp_sources="torch::Tensor flexnm_7_16_gemv_cuda(torch::Tensor x, torch::Tensor w_interleaved);",
+            cuda_sources=cuda_src,
+            functions=["flexnm_7_16_gemv_cuda"],
+            with_cuda=True,
+            extra_cuda_cflags=["-O3", "--use_fast_math"],
+        )
+    except Exception:
+        _CUDA_FLEXNM_EXT = None
+    return _CUDA_FLEXNM_EXT
+
+
 def flexnm_gemv_triton(
     x_vec: torch.Tensor,
     packed: FlexNmPackedMatrix,
     block_groups: int = 8,
 ) -> torch.Tensor:
-    """Run fused Triton `n:16` bitmap GEMV for decode tokens (`x_vec` shape `[1, in_dim]` or `[in_dim]`)."""
-    if not TRITON_AVAILABLE or x_vec.device.type != "cuda":
+    """Run fused CUDA `uint4` (for `7:16`) or Triton `n:16` bitmap GEMV for decode tokens."""
+    if x_vec.device.type != "cuda":
         return flexnm_linear_ref(x_vec, packed)
     squeeze_out = x_vec.ndim == 1
     x_1d = x_vec.reshape(-1).to(dtype=torch.float16).contiguous()
     if x_1d.numel() != packed.in_dim:
+        return flexnm_linear_ref(x_vec, packed)
+
+    if packed.keep_n == 7 and packed.group_m == 16 and packed.in_dim <= 8192:
+        ext = _get_cuda_flexnm_ext()
+        if ext is not None:
+            interleaved = getattr(packed, "_interleaved_7_16", None)
+            if interleaved is None:
+                interleaved = torch.cat(
+                    [packed.bitmaps.view(torch.int16).unsqueeze(-1), packed.values.view(torch.int16)],
+                    dim=-1,
+                ).contiguous()
+                object.__setattr__(packed, "_interleaved_7_16", interleaved)
+            y_out = ext.flexnm_7_16_gemv_cuda(x_1d, interleaved)
+            return y_out if squeeze_out else y_out.unsqueeze(0)
+
+    if not TRITON_AVAILABLE:
         return flexnm_linear_ref(x_vec, packed)
 
     num_groups = packed.in_dim // 16
@@ -343,4 +457,5 @@ def benchmark_flexnm_cuda(
         "speedup_x": round(dense_ms / max(packed_ms, 1e-9), 3),
         "max_abs_err_vs_ref": round(max_abs_err, 5),
         "triton_enabled": float(TRITON_AVAILABLE),
+        "cuda_u4_enabled": float(_get_cuda_flexnm_ext() is not None),
     }

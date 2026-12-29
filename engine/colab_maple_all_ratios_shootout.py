@@ -491,9 +491,6 @@ def main() -> None:
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 all_levels_used.extend(per_exp_levels)
 
-            if li in (0, 7, 15):
-                log_message(f"    [{spec['name']}] L{li:02d}/{num_layers - 1:02d} done ({time.time() - t0:.1f}s elapsed)")
-
             elif spec["kind"] == "elastic":
                 if global_plan is not None:
                     per_exp_levels = global_plan[li * num_experts : (li + 1) * num_experts]
