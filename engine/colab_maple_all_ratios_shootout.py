@@ -35,7 +35,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from colab_maple_fn_novice_shootout import _apply_alpha_inplace, _slice_keep_experts_inplace, compute_wt2_1024
+from colab_maple_fn_novice_shootout import (
+    _apply_alpha_inplace,
+    _get_consumer_norm_weight,
+    _slice_keep_experts_inplace,
+    compute_wt2_1024,
+    profile_layer_fn_and_euclid,
+)
 from colab_maple_resid_ghost_v2 import pick_auto_eval_batches
 from colab_maple_sparse24_and_flexe import _build_balanced_65k_calibration
 from colab_maple_zero_train_suite import (
@@ -58,6 +64,15 @@ from maple_elastic import (
     quantize_group_symmetric,
     solve_elastic_expert_allocation,
 )
+from maple_major_baselines import (
+    build_hcsmoe_clusters,
+    build_msmoe_clusters,
+    compute_expert_repr_and_freq,
+    merge_experts_inplace_from_clusters,
+    solve_diep_pruning_layer,
+)
+from maple_baselines_hope import build_hope_unsigned_f_matrix, solve_hope_slsqp_qp
+from maple_fn_novice import solve_fn_independent_keep
 from maple_reasoning_eval import evaluate_reasoning_and_dpma_extras, load_extended_eval_data
 from maple_seq_compensate import SequentialCompConfig
 from maple_v2_solver import solve_layer_pruning
@@ -98,22 +113,24 @@ def _quantize_all_experts_inplace(layer: nn.Module, bits: int, group_size: int =
 
 def _build_all_specs(wave: str) -> List[Dict[str, Any]]:
     """Return benchmark specs filtered by `--wave`."""
-    dense_specs: List[Dict[str, Any]] = [
-        {"name": "dense_48e_reap_a", "kind": "dense", "keep_k": 48, "selector": "reap", "absorb": False, "wbits": 16},
-        {"name": "dense_48e_maple_seq_a", "kind": "dense", "keep_k": 48, "selector": "maple", "absorb": False, "wbits": 16},
-        {"name": "dense_48e_maple_absorb", "kind": "dense", "keep_k": 48, "selector": "maple", "absorb": True, "wbits": 16},
-        {"name": "dpma_48e_fast", "kind": "dpma", "keep_k": 48, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
-        {"name": "dense_32e_reap_a", "kind": "dense", "keep_k": 32, "selector": "reap", "absorb": False, "wbits": 16},
-        {"name": "dense_32e_maple_seq_a", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": False, "wbits": 16},
-        {"name": "dense_32e_maple_absorb", "kind": "dense", "keep_k": 32, "selector": "maple", "absorb": True, "wbits": 16},
-        {"name": "dpma_32e_fast", "kind": "dpma", "keep_k": 32, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
-        {"name": "dense_24e_maple_seq_a", "kind": "dense", "keep_k": 24, "selector": "maple", "absorb": False, "wbits": 16},
-        {"name": "dense_24e_maple_absorb", "kind": "dense", "keep_k": 24, "selector": "maple", "absorb": True, "wbits": 16},
-        {"name": "dense_16e_reap_a", "kind": "dense", "keep_k": 16, "selector": "reap", "absorb": False, "wbits": 16},
-        {"name": "dense_16e_maple_seq_a", "kind": "dense", "keep_k": 16, "selector": "maple", "absorb": False, "wbits": 16},
-        {"name": "dense_16e_maple_absorb", "kind": "dense", "keep_k": 16, "selector": "maple", "absorb": True, "wbits": 16},
-        {"name": "dpma_16e_fast", "kind": "dpma", "keep_k": 16, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
-    ]
+    dense_specs: List[Dict[str, Any]] = []
+    # Full market-leader shootout across ALL ratios: 48E (25% rm), 32E (50% rm), 24E (62.5%), 16E (75% rm)!
+    for keep_k in (32, 48, 16, 24):
+        tag = f"{keep_k}e"
+        dense_specs.extend([
+            {"name": f"dense_{tag}_maple_seq_a", "kind": "dense", "keep_k": keep_k, "selector": "maple", "absorb": False, "wbits": 16},
+            {"name": f"dense_{tag}_maple_absorb", "kind": "dense", "keep_k": keep_k, "selector": "maple", "absorb": True, "wbits": 16},
+            {"name": f"dense_{tag}_maple_gmerge_abs", "kind": "guard_merge_abs", "keep_k": keep_k, "cos_min": 0.65, "wbits": 16},
+            {"name": f"dense_{tag}_reap_a", "kind": "dense", "keep_k": keep_k, "selector": "reap", "absorb": False, "wbits": 16},
+            {"name": f"dense_{tag}_freq_a", "kind": "dense", "keep_k": keep_k, "selector": "freq", "absorb": False, "wbits": 16},
+            {"name": f"dense_{tag}_ean_a", "kind": "ean", "keep_k": keep_k, "wbits": 16},
+            {"name": f"dense_{tag}_hope_a", "kind": "hope", "keep_k": keep_k, "wbits": 16},
+            {"name": f"dense_{tag}_fn_prune_a", "kind": "fn_prune", "keep_k": keep_k, "wbits": 16},
+            {"name": f"dense_{tag}_msmoe", "kind": "msmoe", "keep_k": keep_k, "wbits": 16},
+            {"name": f"dense_{tag}_hcsmoe", "kind": "hcsmoe", "keep_k": keep_k, "wbits": 16},
+            {"name": f"dense_{tag}_diep", "kind": "diep", "keep_k": keep_k, "steps": 140, "wbits": 16},
+            {"name": f"dpma_{tag}_fast", "kind": "dpma", "keep_k": keep_k, "soft_steps": 120, "hard_steps": 80, "wbits": 16},
+        ])
 
     elastic_fp16_specs: List[Dict[str, Any]] = [
         {"name": "flexnm_64e_11_16_wanda", "kind": "fixed_nm", "keep_k": 64, "keep_n": 11, "sgpt": False, "rw": 0.0, "wbits": 16},
@@ -211,6 +228,10 @@ def main() -> None:
         if args.with_reasoning:
             baseline_metrics["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
         log_message(f"BASELINE 64E: WT2_1024={baseline_metrics['wt2_1024']} | MCQ={baseline_metrics['avg_mcq']}% | ext={baseline_metrics.get('extended')}")
+        report_path.write_text(
+            json.dumps({"model_id": args.model_id, "wave": args.wave, "baseline": baseline_metrics, "results": []}, indent=2),
+            encoding="utf-8",
+        )
 
     teacher_layer_paths = save_teacher_layers_to_disk(model, Path(args.teacher_cache_dir))
     # Preserve original OlmoeSparseMoeBlock modules so DPMA/Absorb wrappers never leak across runs!
@@ -269,7 +290,7 @@ def main() -> None:
         cur_s = list(cur_t)
         all_levels_used: List[int] = []
         wbits = int(spec["wbits"])
-        meta_mode = "dense" if spec["kind"] in ("dense", "dpma") else "bitmap"
+        meta_mode = "dense" if spec["kind"] in ("dense", "dpma", "ean", "hope", "fn_prune", "msmoe", "hcsmoe", "diep", "guard_merge_abs") else "bitmap"
 
         global_plan: Optional[List[int]] = None
         if spec["kind"] == "elastic" and spec.get("global_alloc") and global_curves_all is not None:
@@ -304,15 +325,88 @@ def main() -> None:
             if spec["kind"] == "dense":
                 keep_k = int(spec["keep_k"])
                 if keep_k < num_experts:
-                    stats = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, device, load_dtype)
-                    method = "reap_mean" if spec["selector"] == "reap" else "maple_v2_gram"
-                    keep_idx = solve_layer_pruning(stats, keep_k=keep_k, method=method)["keep_indices"]
+                    stats, _ = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
+                    sel_name = str(spec["selector"])
+                    method = "freq" if sel_name == "freq" else ("reap_mean" if sel_name == "reap" else "maple_v2_gram")
+                    keep_idx = solve_layer_pruning(stats, target_experts=keep_k, method=method).keep_indices
                     if spec["absorb"]:
-                        _apply_closed_form_absorb_wrapper(layer, keep_idx, stats.gram_signed, num_experts, top_k, device, load_dtype)
+                        _apply_closed_form_absorb_wrapper(layer, keep_idx, stats.gram[0], num_experts, top_k, device, load_dtype)
                     else:
                         _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
                         _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 _quantize_all_experts_inplace(layer, bits=wbits, group_size=64)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "ean":
+                keep_k = int(spec["keep_k"])
+                _, _, ean_scores = compute_expert_repr_and_freq(layer, mi_l, num_experts, top_k, device, load_dtype)
+                keep_idx = sorted(int(i) for i in np.argsort(-ean_scores)[:keep_k].tolist())
+                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "hope":
+                keep_k = int(spec["keep_k"])
+                _, hope_f_mat = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
+                keep_idx, _, _ = solve_hope_slsqp_qp(hope_f_mat, num_prune=num_experts - keep_k)
+                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "fn_prune":
+                keep_k = int(spec["keep_k"])
+                consumer_gamma, consumer_eps = _get_consumer_norm_weight(model, li)
+                _, _, fn_scores, _ = profile_layer_fn_and_euclid(
+                    layer, aa_l, mi_l, consumer_gamma, consumer_eps, num_experts, top_k, device, load_dtype
+                )
+                keep_idx = solve_fn_independent_keep(fn_scores, target_experts=keep_k)
+                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "msmoe":
+                keep_k = int(spec["keep_k"])
+                repr_unit, counts, _ = compute_expert_repr_and_freq(layer, mi_l, num_experts, top_k, device, load_dtype)
+                clusters = build_msmoe_clusters(repr_unit, counts, keep_k=keep_k)
+                merge_experts_inplace_from_clusters(layer, clusters, counts, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "hcsmoe":
+                keep_k = int(spec["keep_k"])
+                repr_unit, counts, _ = compute_expert_repr_and_freq(layer, mi_l, num_experts, top_k, device, load_dtype)
+                clusters = build_hcsmoe_clusters(repr_unit, keep_k=keep_k)
+                merge_experts_inplace_from_clusters(layer, clusters, counts, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "diep":
+                keep_k = int(spec["keep_k"])
+                keep_idx = solve_diep_pruning_layer(
+                    layer, mi_l, keep_budget_k=keep_k, num_experts=num_experts, top_k=top_k,
+                    device=device, dtype=load_dtype, steps=int(spec.get("steps", 140)),
+                )
+                _slice_keep_experts_inplace(layer, keep_idx, num_experts, device, load_dtype)
+                all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
+
+            elif spec["kind"] == "guard_merge_abs":
+                keep_k = int(spec["keep_k"])
+                stats, _ = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
+                repr_unit, counts, _ = compute_expert_repr_and_freq(layer, mi_l, num_experts, top_k, device, load_dtype)
+                keep_idx = solve_layer_pruning(stats, target_experts=keep_k, method="maple_v2_gram").keep_indices
+                keep_set = set(keep_idx)
+                clusters_map: Dict[int, List[int]] = {k_id: [k_id] for k_id in keep_idx}
+                targets, gains = fit_closed_form_router_absorb(stats.gram[0], keep_idx, num_experts=num_experts)
+                for eid in range(num_experts):
+                    if eid not in keep_set:
+                        clusters_map[int(targets[eid])].append(eid)
+                clusters = [clusters_map[k_id] for k_id in keep_idx]
+                merge_experts_inplace_from_clusters(
+                    layer, clusters, counts, device, load_dtype,
+                    min_merge_cosine=float(spec.get("cos_min", 0.65)), repr_unit=repr_unit,
+                )
+                fwd_mat = torch.zeros((num_experts, num_experts), dtype=torch.float32)
+                for eid in range(num_experts):
+                    fwd_mat[eid, int(targets[eid])] = float(gains[eid])
+                layer.mlp = DPMAMoeWrapper(layer.mlp, keep_idx, fwd_mat, top_k=top_k).to(device)
                 all_levels_used.extend([16] * keep_k + [0] * (num_experts - keep_k))
 
             elif spec["kind"] == "dpma":
@@ -333,8 +427,8 @@ def main() -> None:
                 keep_k = int(spec["keep_k"])
                 keep_n = int(spec["keep_n"])
                 if keep_k < num_experts:
-                    stats = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, device, load_dtype)
-                    keep_set = set(solve_layer_pruning(stats, keep_k=keep_k, method="maple_v2_gram")["keep_indices"])
+                    stats, _ = _profile_layer_on_inputs(layer, mi_l, num_experts, top_k, False, device, load_dtype)
+                    keep_set = set(solve_layer_pruning(stats, target_experts=keep_k, method="maple_v2_gram").keep_indices)
                     per_exp_levels = [keep_n if eid in keep_set else 0 for eid in range(num_experts)]
                 else:
                     per_exp_levels = [keep_n] * num_experts
