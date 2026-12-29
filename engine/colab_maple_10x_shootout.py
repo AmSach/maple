@@ -64,7 +64,8 @@ from maple_seq_compensate import SequentialCompConfig
 
 def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
     w8 = [
-        {"name": "fp8_e4m3_64e_g64", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 64, "bpw_label": 8.25},
+        {"name": "fp8_e4m3_64e_g64", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 64, "smooth": False, "bpw_label": 8.25},
+        {"name": "int8_awq_64e_g64", "kind": "gptq", "mode": "awq", "bits": 8, "gs": 64, "smooth": True, "bpw_label": 8.375},
         {"name": "blockobs_64e_7_16", "kind": "blockobs", "keep_n": 7, "bpw_label": 8.0},
     ]
     w4 = [

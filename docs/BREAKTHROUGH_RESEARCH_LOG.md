@@ -96,6 +96,17 @@ All three sparse-expert/N:M candidates cleared the 2x-5x error-reduction bar on 
    - Build a benchmarked packed `7:16` bitmap CUDA/Triton kernel (plus custom `llama.cpp`/GGUF loader path or `vLLM` Marlin `2:4` export) and scale winners to `Qwen3-30B-A3B`, `Qwen4-35B-A3B`, `Gemma-4-26B-A4B`, and `gpt-oss-20b`.
    - Test `MAPLE-GateLS` + `FlexE` on dense `32E` for users who specifically need stock dense GGUF checkpoints without sparse kernels.
 
+## Reasoning Gate (Exact `50.0%` FP16+meta = `8.000 bpw`, `65k` Balanced Calibration)
+Verified end-to-end on `allenai/OLMoE-1B-7B-0125-Instruct` (`all_ratios_reasoning_gate.json`; note `KLD`/`Top-1` in this pre-`fa5fdb1` snapshot were disabled and show placeholder `0.0`/`100.0%`, fixed in `fa5fdb1` for subsequent waves):
+
+| Run | Bytes (`bpw`) | `WT2_1024` | `domPPL` | `6-MCQ` | `PIQA` | `MMLU` | `GSM8K` | `GSM8K loop` | `HumanEval` | `Prompt loop` | `build_sec` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Unpruned `64E` | `16.000` (`100%`) | `11.4821` | `9.6393` | `61.89%` | `77.33%` | `56.14%` | `60.0%` | `2.5%` | `56.67%` | `0.0%` | - |
+| `dense_32e_maple_seq_a` | `8.000` (`50.0%`) | `28.5888` | `18.0800` | `49.64%` | `68.0%` | `35.67%` | `7.5%` | `5.0%` | `13.33%` | `12.5%` | `300.2s` |
+| `flexnm_64e_7_16_wanda` | `8.000` (`50.0%`) | `16.4482` | `12.4384` | `57.14%` | `77.33%` | `44.44%` | `40.0%` | `12.5%` | `13.33%` | `12.5%` | `242.6s` |
+
+Key finding: keeping all `64/64` experts alive via `7:16` bitmap sparsity ties unpruned `PIQA` (`77.33%`) and yields **`5.33x` higher `GSM8K`** (`40.0%` vs `7.5%`) than whole-expert `32E` pruning at identical bytes, yet exact code generation (`HumanEval=13.33%`) and repetition loops (`12.5%`) remain broken under `43.75%` NNZ pruning. This directly motivates `MAPLE-10x` (`64E FP8 E4M3` / `INT8` at `8.25-8.38 bpw`, `SmoothSwiGLU + FWHT + g^2-GPTQ` at `4.31/3.30/2.28 bpw`, and `MAPLE-FlexBit`/`MAPLE-SpQ` byte-honest Pareto allocation).
+
 ## External Literature Reference (Different 8-Task Harness - Do NOT Mix Raw!)
 
 Verified verbatim from `arXiv:2611.27759` (*DPMA: Learning to Compress Mixture-of-Experts Models*, Irureta et al., Nov 20, 2026; Table 5 & Table 10). Uncompressed `OLMoE-1B-7B` = **`65.3%`** across 8 MCQs (random = `34.38%`). `DPMA` keeps model weights frozen and runs **gradient descent** over `20,480` routing/merge/absorb coefficients (`3.8 h` per ratio on an `L40S` GPU). *(Correction: `55.5%` in Table 5 is `Qwen1.5-MoE-A2.7B` at `50%`, NOT `OLMoE-1B-7B`.)*

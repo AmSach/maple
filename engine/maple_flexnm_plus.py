@@ -63,59 +63,72 @@ def apply_block16_obs_refit(
     h_mat = 0.5 * (hessian.detach().float() + hessian.detach().float().T).to(w_orig.device)
     diag_h = torch.clamp(h_mat.diagonal(), min=0.0)
     num_groups = in_dim // group_m
-    w_groups = w_orig.view(out_dim, num_groups, group_m)
-    w_new_groups = torch.zeros_like(w_groups)
-    eye_k = torch.eye(keep_n, dtype=torch.float32, device=w_orig.device).unsqueeze(0)
-    eye_m = torch.eye(group_m, dtype=torch.float32, device=w_orig.device)
-    num_drop = group_m - keep_n
-    batch_rows_idx = torch.arange(out_dim, device=w_orig.device)
+    # Permute to [num_groups, out_dim, group_m] so chunks of groups share contiguous Hessian slices.
+    w_groups_go = w_orig.view(out_dim, num_groups, group_m).permute(1, 0, 2).contiguous()
+    w_new_go = torch.zeros_like(w_groups_go)
+    h_blocks = h_mat.view(num_groups, group_m, num_groups, group_m).diagonal(dim1=0, dim2=2).permute(2, 0, 1).contiguous()
+    diag_blocks = diag_h.view(num_groups, group_m)
 
-    # Vectorize across all out_dim rows one 16-column block at a time (tiny L1-sized VRAM!).
-    for g_idx in range(num_groups):
-        c0 = g_idx * group_m
-        c1 = c0 + group_m
-        h_blk = h_mat[c0:c1, c0:c1]  # [16, 16]
-        w_blk = w_groups[:, g_idx, :]  # [out_dim, 16]
-        mean_d = max(float(h_blk.diagonal().mean().item()), 1e-10)
-        lam = max(float(ridge_frac) * mean_d, 1e-10)
+    eye_k = torch.eye(keep_n, dtype=torch.float32, device=w_orig.device).unsqueeze(0)
+    eye_m = torch.eye(group_m, dtype=torch.float32, device=w_orig.device).unsqueeze(0)
+    num_drop = group_m - keep_n
+    # Cap batch size at ~16,384 (out_dim * chunk_groups) so peak scratch stays <50 MiB on 15 GiB GPUs.
+    chunk_groups = max(1, min(num_groups, 16384 // max(1, out_dim)))
+
+    for g0 in range(0, num_groups, chunk_groups):
+        g1 = min(g0 + chunk_groups, num_groups)
+        cg = g1 - g0
+        b_sz = cg * out_dim
+        h_chunk = h_blocks[g0:g1]  # [cg, 16, 16]
+        w_blk_go = w_groups_go[g0:g1]  # [cg, out_dim, 16]
+        w_flat = w_blk_go.reshape(b_sz, group_m)
+
+        mean_d = h_chunk.diagonal(dim1=1, dim2=2).mean(dim=1).clamp(min=1e-10)  # [cg]
+        lam_g = (float(ridge_frac) * mean_d).clamp(min=1e-10)  # [cg]
 
         if use_obs_select:
-            # Exact vectorized intra-block OBS elimination (9 rank-1 Schur steps per block!).
-            # Each row drops its own weakest lane using its own active mask & inverse Hessian.
-            h_inv_base = torch.linalg.inv(h_blk + lam * eye_m)
-            h_inv_rows = h_inv_base.unsqueeze(0).expand(out_dim, group_m, group_m).clone()
-            w_cur = w_blk.clone()
-            alive = torch.ones((out_dim, group_m), dtype=torch.bool, device=w_orig.device)
+            # Batched intra-block OBS elimination across [cg * out_dim, 16, 16].
+            h_inv_base = torch.linalg.inv(h_chunk + lam_g.view(cg, 1, 1) * eye_m)
+            h_inv_rows = h_inv_base.unsqueeze(1).expand(cg, out_dim, group_m, group_m).reshape(b_sz, group_m, group_m).clone()
+            w_cur = w_flat.clone()
+            alive = torch.ones((b_sz, group_m), dtype=torch.bool, device=w_orig.device)
+            batch_idx = torch.arange(b_sz, device=w_orig.device)
             for _step in range(num_drop):
                 h_diag = torch.clamp(h_inv_rows.diagonal(dim1=1, dim2=2), min=1e-12)
-                obs_cost = w_cur.pow(2) / h_diag
-                obs_cost = obs_cost.masked_fill(~alive, float("inf"))
-                drop_j = torch.argmin(obs_cost, dim=1)  # [out_dim]
-                d_jj = torch.clamp(h_inv_rows[batch_rows_idx, drop_j, drop_j], min=1e-12)  # [out_dim]
-                col_inv = h_inv_rows[batch_rows_idx, :, drop_j]  # [out_dim, 16]
-                w_j = w_cur[batch_rows_idx, drop_j]  # [out_dim]
-                # Exact OBS weight compensation & inverse-Hessian rank-1 Schur update.
+                obs_cost = (w_cur.pow(2) / h_diag).masked_fill(~alive, float("inf"))
+                drop_j = torch.argmin(obs_cost, dim=1)
+                d_jj = torch.clamp(h_inv_rows[batch_idx, drop_j, drop_j], min=1e-12)
+                col_inv = h_inv_rows[batch_idx, :, drop_j]
+                w_j = w_cur[batch_idx, drop_j]
                 w_cur = w_cur - (w_j / d_jj).unsqueeze(1) * col_inv
-                h_inv_rows = h_inv_rows - (col_inv.unsqueeze(2) * col_inv.unsqueeze(1)) / d_jj.view(out_dim, 1, 1)
-                alive[batch_rows_idx, drop_j] = False
-                w_cur[batch_rows_idx, drop_j] = 0.0
+                h_inv_rows = h_inv_rows - (col_inv.unsqueeze(2) * col_inv.unsqueeze(1)) / d_jj.view(b_sz, 1, 1)
+                alive[batch_idx, drop_j] = False
+                w_cur[batch_idx, drop_j] = 0.0
             keep_idx = torch.topk(alive.to(torch.int8), k=keep_n, dim=1, largest=True).indices
+            del h_inv_rows, h_inv_base, w_cur, alive
         else:
-            scale_blk = torch.sqrt(torch.clamp(diag_h[c0:c1], min=1e-12))
-            metric = w_blk.abs() * scale_blk.unsqueeze(0)
-            keep_idx = torch.topk(metric, k=keep_n, dim=-1, largest=True).indices  # [out_dim, keep_n]
+            scale_blk = torch.sqrt(torch.clamp(diag_blocks[g0:g1], min=1e-12))  # [cg, 16]
+            metric = w_blk_go.abs() * scale_blk.unsqueeze(1)
+            keep_idx = torch.topk(metric.reshape(b_sz, group_m), k=keep_n, dim=-1, largest=True).indices
 
-        # Exact closed-form keep_n x keep_n Ridge refit against original block weights w_blk.
-        rhs_full = torch.matmul(w_blk, h_blk)
+        # Exact closed-form keep_n x keep_n Ridge refit across all [cg * out_dim] rows at once.
+        rhs_full = torch.bmm(w_blk_go, h_chunk).reshape(b_sz, group_m)
         rhs_s = torch.gather(rhs_full, dim=1, index=keep_idx)
-        w_s_orig = torch.gather(w_blk, dim=1, index=keep_idx)
-        row_idx = keep_idx.unsqueeze(2).expand(out_dim, keep_n, keep_n)
-        col_idx = keep_idx.unsqueeze(1).expand(out_dim, keep_n, keep_n)
-        h_ss = h_blk[row_idx, col_idx]
-        w_s_sol = torch.linalg.solve(h_ss + lam * eye_k, (rhs_s + lam * w_s_orig).unsqueeze(-1)).squeeze(-1)
-        w_new_groups[:, g_idx, :].scatter_(1, keep_idx, w_s_sol)
+        w_s_orig = torch.gather(w_flat, dim=1, index=keep_idx)
+        keep_3d = keep_idx.view(cg, out_dim, keep_n)
+        g_idx_exp = torch.arange(cg, device=w_orig.device).view(cg, 1, 1, 1).expand(cg, out_dim, keep_n, keep_n)
+        row_idx = keep_3d.unsqueeze(3).expand(cg, out_dim, keep_n, keep_n)
+        col_idx = keep_3d.unsqueeze(2).expand(cg, out_dim, keep_n, keep_n)
+        h_ss = h_chunk[g_idx_exp, row_idx, col_idx].reshape(b_sz, keep_n, keep_n)
+        lam_rows = lam_g.repeat_interleave(out_dim).view(b_sz, 1, 1)
+        w_s_sol = torch.linalg.solve(
+            h_ss + lam_rows * eye_k, (rhs_s + lam_rows.squeeze(-1) * w_s_orig).unsqueeze(-1)
+        ).squeeze(-1)
+        out_slot = torch.zeros((b_sz, group_m), dtype=torch.float32, device=w_orig.device)
+        out_slot.scatter_(1, keep_idx, w_s_sol)
+        w_new_go[g0:g1] = out_slot.view(cg, out_dim, group_m)
 
-    w_out = w_new_groups.reshape(out_dim, in_dim)
+    w_out = w_new_go.permute(1, 0, 2).reshape(out_dim, in_dim)
     if apply_row_rescale:
         w_out = apply_row_energy_rescale(
             w_out, w_orig, h_mat, ridge_frac=0.05, s_min=row_scale_min, s_max=row_scale_max
