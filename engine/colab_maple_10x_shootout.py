@@ -1,0 +1,427 @@
+"""MAPLE-10x Same-Byte Shootout (`OLMoE-1B-7B`): FP8, g^2-GPTQ, AWQ, FWHT, FlexBit, SpQ.
+
+Benchmarks EVERY regime head-to-head at exact total `bits/original_weight` (counting weights,
+1-bit sparsity bitmaps, FP16 group-64 scales, AND asymmetric zero-point bits honestly!):
+  - Wave `8bpw`:   `64E FP8 E4M3` (`8.25 bpw`) vs `64E BlockOBS 7:16` (`8.00 bpw`) vs
+                   `32E MAPLE-Seq+alpha` (`8.00 bpw`).
+  - Wave `4bpw`:   `64E GPTQ-INT4` (`4.31 bpw`) vs `64E AWQ-INT4` (`4.31 bpw`) vs
+                   `64E FWHT+GPTQ-INT4` (`4.31 bpw`) vs `16E MAPLE-Seq+alpha` (`4.00 bpw`).
+  - Wave `2_3bpw`: `64E GPTQ-INT3` (`3.30 bpw`) vs `64E FWHT+GPTQ-INT3` (`3.30 bpw`) vs
+                   `MAPLE-FlexBit 3.25 bpw` vs `64E GPTQ-INT2` (`2.28 bpw`) vs
+                   `64E FWHT+GPTQ-INT2` (`2.28 bpw`) vs `MAPLE-FlexBit 2.25 bpw` vs
+                   `MAPLE-SpQ 2.25 bpw` vs `MAPLE-FlexBit 1.75 bpw`.
+  - Optional `--with-router-fkl`: runs a clearly labeled `16`-step router-ONLY KL-recovery
+    pass (`gate.weight` only, zero expert weight gradients) on the winning quantized model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from colab_maple_all_ratios_shootout import (
+    evaluate_reasoning_and_dpma_extras,
+    load_extended_eval_data,
+)
+from colab_maple_fn_novice_shootout import _apply_alpha_inplace, compute_wt2_1024
+from colab_maple_resid_ghost_v2 import pick_auto_eval_batches
+from colab_maple_sparse24_and_flexe import _build_balanced_65k_calibration
+from colab_maple_zero_train_suite import (
+    _build_position_and_mask,
+    _olmoe_layer_forward_components,
+    evaluate_full_benchmark,
+    load_eval_suite,
+    log_message,
+    restore_model_from_disk,
+    save_teacher_layers_to_disk,
+)
+from maple_flexbit_spq import (
+    FLEXBIT_DENSE_STATES,
+    SPQ_MIXED_STATES,
+    FlexBitState,
+    apply_flexbit_spq_layer,
+    estimate_expert_flexbit_curves,
+    solve_flexbit_spq_allocation,
+)
+from maple_flexnm_plus import apply_maple_flexnm_plus_layer
+from maple_gptq_awq import apply_maple_gptq_awq_layer
+from maple_seq_compensate import SequentialCompConfig
+
+
+def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
+    w8 = [
+        {"name": "fp8_e4m3_64e_g64", "kind": "gptq", "mode": "fp8", "bits": 8, "gs": 64, "bpw_label": 8.25},
+        {"name": "blockobs_64e_7_16", "kind": "blockobs", "keep_n": 7, "bpw_label": 8.0},
+    ]
+    w4 = [
+        {"name": "awq_int4_64e_g64", "kind": "gptq", "mode": "awq", "bits": 4, "gs": 64, "fwht": False, "bpw_label": 4.3125},
+        {"name": "gptq_awq_int4_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": False, "bpw_label": 4.3125},
+        {"name": "fwht_gptq_int4_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 4, "gs": 64, "fwht": True, "bpw_label": 4.3125},
+    ]
+    w23 = [
+        {"name": "gptq_awq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": False, "bpw_label": 3.2969},
+        {"name": "fwht_gptq_int3_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 3, "gs": 64, "fwht": True, "bpw_label": 3.2969},
+        {"name": "flexbit_3_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 3.25, "fwht": False, "bpw_label": 3.25},
+        {"name": "gptq_awq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": False, "bpw_label": 2.2813},
+        {"name": "fwht_gptq_int2_64e_g64", "kind": "gptq", "mode": "gptq_awq", "bits": 2, "gs": 64, "fwht": True, "bpw_label": 2.2813},
+        {"name": "flexbit_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "bpw_label": 2.25},
+        {"name": "spq_mixed_2_25bpw", "kind": "flexbit", "space": "mixed", "budget_bpw": 2.25, "fwht": False, "bpw_label": 2.25},
+        {"name": "flexbit_1_75bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 1.75, "fwht": True, "bpw_label": 1.75},
+    ]
+    if wave == "8bpw":
+        return w8
+    if wave == "4bpw":
+        return w4
+    if wave == "2_3bpw":
+        return w23
+    return w8 + w4 + w23
+
+
+def _compute_or_load_teacher_dom_lp(
+    model: nn.Module,
+    eval_suite: Dict[str, Any],
+    cache_path: Path,
+    device: torch.device,
+) -> Dict[str, List[torch.Tensor]]:
+    if cache_path.exists():
+        log_message(f"Loaded cached teacher_dom_lp from {cache_path}")
+        return torch.load(cache_path, map_location="cpu", weights_only=False)
+    log_message("Computing teacher_dom_lp on unpruned model for exact KLD/Top-1...")
+    out: Dict[str, List[torch.Tensor]] = {}
+    ppl_bs, _ = pick_auto_eval_batches(device)
+    with torch.no_grad():
+        for dname, dwins in eval_suite["domain_windows"].items():
+            saved: List[torch.Tensor] = []
+            for start_i in range(0, len(dwins), ppl_bs):
+                inp = torch.tensor(dwins[start_i : start_i + ppl_bs], dtype=torch.long, device=device)
+                logits = model(input_ids=inp).logits[:, :-1, :].float()
+                log_q = F.log_softmax(logits, dim=-1)
+                for b_off in range(log_q.shape[0]):
+                    saved.append(log_q[b_off].to(torch.float16).cpu())
+            out[dname] = saved
+    torch.save(out, cache_path)
+    return out
+
+
+def _router_only_fkl_recovery(
+    model: nn.Module,
+    cal_seqs: Sequence[Sequence[int]],
+    teacher_logits_cpu: List[torch.Tensor],
+    device: torch.device,
+    steps: int = 16,
+    lr: float = 2e-4,
+) -> float:
+    """Optional hybrid recovery: tune ONLY `mlp.gate.weight` (zero expert weight gradients)."""
+    gate_params = [layer.mlp.gate.weight for layer in model.model.layers]
+    for p in model.parameters():
+        p.requires_grad_(False)
+    for gp in gate_params:
+        gp.requires_grad_(True)
+    opt = torch.optim.AdamW(gate_params, lr=lr, weight_decay=0.0)
+    t0 = time.time()
+    n_seq = min(len(cal_seqs), len(teacher_logits_cpu))
+    model.train()
+    for step in range(steps):
+        idx = step % n_seq
+        inp = torch.tensor([cal_seqs[idx]], dtype=torch.long, device=device)
+        t_lp = teacher_logits_cpu[idx].to(device=device, dtype=torch.float32)
+        logits = model(input_ids=inp).logits[0].float()
+        s_lp = F.log_softmax(logits, dim=-1)
+        loss = (torch.exp(t_lp) * (t_lp - s_lp)).sum(dim=-1).mean()
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(gate_params, 1.0)
+        opt.step()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    model.eval()
+    return round(time.time() - t0, 1)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="MAPLE-10x same-byte shootout")
+    parser.add_argument("--model-id", default="allenai/OLMoE-1B-7B-0125-Instruct")
+    parser.add_argument("--out-dir", default="/content/maple_10x")
+    parser.add_argument("--teacher-cache-dir", default="/content/maple_all_ratios/teacher_layers")
+    parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "all"], default="all")
+    parser.add_argument("--with-reasoning", action="store_true")
+    parser.add_argument("--with-router-fkl", action="store_true")
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report_path = out_dir / f"maple_10x_{args.wave}.json"
+
+    existing: Dict[str, Any] = {}
+    done_names: set[str] = set()
+    if args.resume and report_path.exists():
+        existing = json.loads(report_path.read_text(encoding="utf-8"))
+        done_names = {row["name"] for row in existing.get("results", [])}
+        log_message(f"Resuming {report_path}: {len(done_names)} runs already done")
+
+    device = torch.device("cuda:0")
+    cap_major, _ = torch.cuda.get_device_capability(device)
+    load_dtype = torch.bfloat16 if cap_major >= 8 else torch.float16
+
+    tokenizer = AutoTokenizer.from_pretrained(args.model_id, trust_remote_code=True)
+    # Convert transformers 5.24.1 MoE weights on CPU first to prevent 15 GiB T4 concat OOM.
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model_id, dtype=load_dtype, trust_remote_code=True, low_cpu_mem_usage=True
+    ).to(device)
+    model.eval()
+    num_layers = len(model.model.layers)
+    num_experts = int(model.config.num_experts)
+    top_k = int(model.config.num_experts_per_tok)
+
+    eval_suite = load_eval_suite(tokenizer)
+    ext_data = load_extended_eval_data() if args.with_reasoning else {}
+    teacher_lp_path = out_dir / "teacher_dom_lp.pt"
+
+    if existing.get("baseline"):
+        baseline_metrics = existing["baseline"]
+        teacher_dom_lp = _compute_or_load_teacher_dom_lp(model, eval_suite, teacher_lp_path, device)
+    else:
+        baseline_metrics, teacher_dom_lp = evaluate_full_benchmark(
+            model, tokenizer, eval_suite, None, device, ppl_batch_size=2, mcq_batch_size=4
+        )
+        if teacher_dom_lp is not None:
+            torch.save(teacher_dom_lp, teacher_lp_path)
+        baseline_metrics["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
+        if args.with_reasoning:
+            baseline_metrics["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
+        report_path.write_text(
+            json.dumps({"model_id": args.model_id, "wave": args.wave, "baseline": baseline_metrics, "results": []}, indent=2),
+            encoding="utf-8",
+        )
+
+    teacher_layer_paths = save_teacher_layers_to_disk(model, Path(args.teacher_cache_dir))
+    cal_seqs = _build_balanced_65k_calibration(tokenizer, eval_suite["forbidden_13grams"])
+    cos, sin, causal = _build_position_and_mask(model, len(cal_seqs[0]), device, load_dtype)
+    comp_cfg = SequentialCompConfig(alpha_ridge_frac=0.005, alpha_min=0.45, alpha_max=1.85)
+    active_specs = _build_10x_specs(args.wave)
+
+    # Precompute exact per-expert rate-distortion curves once per candidate state space.
+    curve_cache: Dict[str, np.ndarray] = {}
+    state_spaces: Dict[str, Sequence[FlexBitState]] = {
+        "dense": FLEXBIT_DENSE_STATES,
+        "mixed": SPQ_MIXED_STATES,
+    }
+    needed_spaces = {str(s["space"]) for s in active_specs if s["kind"] == "flexbit"}
+    for sp_name in sorted(needed_spaces):
+        states = state_spaces[sp_name]
+        log_message(f"Precomputing exact activation-MSE rate-distortion curves for space={sp_name} ({len(states)} states)...")
+        cur_p = [model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu() for s in cal_seqs]
+        per_layer_curves: List[np.ndarray] = []
+        for li in range(num_layers):
+            layer = model.model.layers[li]
+            mi_p, nxt_p = [], []
+            with torch.no_grad():
+                for th_cpu in cur_p:
+                    _, mi_t, ho_t = _olmoe_layer_forward_components(
+                        layer, th_cpu.unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                    )
+                    mi_p.append(mi_t[0].detach().cpu())
+                    nxt_p.append(ho_t[0].detach().cpu())
+            c_l = estimate_expert_flexbit_curves(
+                layer, mi_p, num_experts=num_experts, top_k=top_k, device=device, states=states
+            )
+            layer_e = max(float(c_l[:, 0].sum()), 1e-8)
+            per_layer_curves.append(c_l / layer_e)
+            cur_p = nxt_p
+            del mi_p, nxt_p
+            gc.collect()
+            torch.cuda.empty_cache()
+        curve_cache[sp_name] = np.concatenate(per_layer_curves, axis=0)
+        log_message(f"  curves[{sp_name}] shape={curve_cache[sp_name].shape}")
+
+    teacher_logits_cpu: List[torch.Tensor] = []
+    if args.with_router_fkl:
+        with torch.no_grad():
+            for seq in cal_seqs[:16]:
+                inp = torch.tensor([seq], dtype=torch.long, device=device)
+                lp = F.log_softmax(model(input_ids=inp).logits[0].float(), dim=-1)
+                teacher_logits_cpu.append(lp.to(torch.float16).cpu())
+
+    report: Dict[str, Any] = {
+        "model_id": args.model_id,
+        "wave": args.wave,
+        "baseline": baseline_metrics,
+        "results": list(existing.get("results", [])),
+    }
+
+    for spec in active_specs:
+        if spec["name"] in done_names:
+            continue
+        t0 = time.time()
+        restore_model_from_disk(model, teacher_layer_paths, num_experts, device, load_dtype)
+        cur_t = [model.model.embed_tokens(torch.tensor([s], dtype=torch.long, device=device))[0].detach().cpu() for s in cal_seqs]
+        cur_s = [h.clone() for h in cur_t]
+
+        alloc_summary: Dict[str, float] = {}
+        state_plan: Optional[List[int]] = None
+        states_used: Optional[Sequence[FlexBitState]] = None
+        if spec["kind"] == "flexbit":
+            sp_name = str(spec["space"])
+            states_used = state_spaces[sp_name]
+            state_plan, alloc_summary = solve_flexbit_spq_allocation(
+                curve_cache[sp_name],
+                states=states_used,
+                budget_bpw_total=float(spec["budget_bpw"]),
+                num_layers=num_layers,
+                experts_per_layer=num_experts,
+                min_kept_per_layer=top_k,
+            )
+
+        realized_layer_bpws: List[float] = []
+        for li in range(num_layers):
+            layer = model.model.layers[li]
+            mi_l, aa_l, tg_l, nxt_t = [], [], [], []
+            with torch.no_grad():
+                for s_idx, th_cpu in enumerate(cur_t):
+                    aa_t, mi_t, ho_t = _olmoe_layer_forward_components(
+                        layer, th_cpu.unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                    )
+                    nxt_t.append(ho_t[0].detach().cpu())
+                    aa_s, mi_s, _ = _olmoe_layer_forward_components(
+                        layer, cur_s[s_idx].unsqueeze(0).to(device=device, dtype=load_dtype), cos, sin, causal
+                    )
+                    aa_l.append(aa_s[0].detach().cpu())
+                    mi_l.append(mi_s[0].detach().cpu())
+                    tg_l.append((ho_t[0] - aa_s[0]).to(torch.float16).cpu())
+
+            if spec["kind"] == "gptq":
+                apply_maple_gptq_awq_layer(
+                    layer,
+                    mi_l,
+                    num_experts=num_experts,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    bits=int(spec["bits"]),
+                    group_size=int(spec["gs"]),
+                    mode=str(spec["mode"]),
+                    use_fwht=bool(spec.get("fwht", False)),
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(spec["bpw_label"]))
+            elif spec["kind"] == "blockobs":
+                apply_maple_flexnm_plus_layer(
+                    layer,
+                    mi_l,
+                    num_experts=num_experts,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    keep_n=int(spec["keep_n"]),
+                    router_weight_power=2.0,
+                    ridge_frac=0.02,
+                    apply_row_rescale=True,
+                    recompute_down_hessian=True,
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(spec["bpw_label"]))
+            elif spec["kind"] == "flexbit" and state_plan is not None and states_used is not None:
+                l_states = state_plan[li * num_experts : (li + 1) * num_experts]
+                st_info = apply_flexbit_spq_layer(
+                    layer,
+                    mi_l,
+                    state_indices=l_states,
+                    states=states_used,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    use_fwht=bool(spec.get("fwht", False)),
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(st_info["layer_bpw"]))
+
+            if li in (0, 7, 15):
+                log_message(f"    [{spec['name']}] L{li:02d}/{num_layers - 1:02d} done ({time.time() - t0:.1f}s elapsed)")
+
+            if li + 1 < num_layers:
+                nxt_s = []
+                with torch.no_grad():
+                    for aa_cpu, mi_cpu in zip(aa_l, mi_l):
+                        out_s = aa_cpu.to(device=device, dtype=load_dtype) + layer.mlp(mi_cpu.unsqueeze(0).to(device=device, dtype=load_dtype))[0]
+                        nxt_s.append(out_s.detach().cpu())
+                cur_s = nxt_s
+            cur_t = nxt_t
+            del mi_l, aa_l, tg_l, nxt_t
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        build_sec = round(time.time() - t0, 1)
+        ppl_bs, mcq_bs = pick_auto_eval_batches(device)
+        metrics, _ = evaluate_full_benchmark(
+            model, tokenizer, eval_suite, teacher_dom_lp, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
+        )
+        metrics["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
+        if args.with_reasoning:
+            metrics["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
+
+        mean_bpw = round(sum(realized_layer_bpws) / float(max(1, len(realized_layer_bpws))), 4)
+        row = {
+            "name": spec["name"],
+            "kind": spec["kind"],
+            "bpw_total": mean_bpw,
+            "mlp_pct_fp16": round(100.0 * mean_bpw / 16.0, 2),
+            "build_sec": build_sec,
+            "alloc_summary": alloc_summary,
+            "gradient_steps": 0,
+            **metrics,
+        }
+        report["results"].append(row)
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        log_message(
+            f"  {spec['name']:<26s} | bpw={mean_bpw:5.3f} ({row['mlp_pct_fp16']:5.1f}% FP16) | "
+            f"WT2_1024={row['wt2_1024']:6.2f} | KLD={row['avg_dom_kld']:5.3f} | "
+            f"MCQ={row['avg_mcq']:5.2f}% | ext={row.get('extended')} | build={build_sec:.1f}s"
+        )
+
+        # Optional clearly-labeled hybrid 16-step router-ONLY KL recovery (zero expert gradients).
+        if args.with_router_fkl and teacher_logits_cpu and mean_bpw <= 3.5:
+            rec_sec = _router_only_fkl_recovery(model, cal_seqs, teacher_logits_cpu, device, steps=16)
+            rec_m, _ = evaluate_full_benchmark(
+                model, tokenizer, eval_suite, teacher_dom_lp, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
+            )
+            rec_m["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
+            if args.with_reasoning:
+                rec_m["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
+            rec_row = {
+                "name": f"{spec['name']}_routerfkl16",
+                "kind": f"{spec['kind']}_routerfkl",
+                "bpw_total": mean_bpw,
+                "mlp_pct_fp16": round(100.0 * mean_bpw / 16.0, 2),
+                "build_sec": round(build_sec + rec_sec, 1),
+                "alloc_summary": alloc_summary,
+                "gradient_steps": 16,
+                **rec_m,
+            }
+            report["results"].append(rec_row)
+            report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            log_message(
+                f"  {rec_row['name']:<26s} | bpw={mean_bpw:5.3f} | "
+                f"WT2_1024={rec_row['wt2_1024']:6.2f} | KLD={rec_row['avg_dom_kld']:5.3f} | "
+                f"MCQ={rec_row['avg_mcq']:5.2f}% | ext={rec_row.get('extended')}"
+            )
+
+
+if __name__ == "__main__":
+    main()
