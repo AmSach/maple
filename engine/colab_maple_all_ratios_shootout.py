@@ -243,12 +243,35 @@ def main() -> None:
 
     eval_suite = load_eval_suite(tokenizer)
     ext_data = load_extended_eval_data() if args.with_reasoning else {}
+    teacher_lp_path = out_dir / "teacher_dom_lp.pt"
+    teacher_dom_lp: Optional[Dict[str, List[torch.Tensor]]] = None
+    if teacher_lp_path.exists():
+        teacher_dom_lp = torch.load(teacher_lp_path, map_location="cpu", weights_only=False)
+        log_message(f"Loaded cached teacher_dom_lp from {teacher_lp_path}")
     if existing.get("baseline"):
         baseline_metrics = existing["baseline"]
+        if teacher_dom_lp is None:
+            log_message("Computing missing teacher_dom_lp on unpruned model for KLD/Top-1...")
+            teacher_dom_lp = {}
+            ppl_bs_t, _ = pick_auto_eval_batches(device)
+            with torch.no_grad():
+                for dname, dwins in eval_suite["domain_windows"].items():
+                    saved_lp: List[torch.Tensor] = []
+                    for start_i in range(0, len(dwins), ppl_bs_t):
+                        inp = torch.tensor(dwins[start_i : start_i + ppl_bs_t], dtype=torch.long, device=device)
+                        logits = model(input_ids=inp).logits[:, :-1, :].float()
+                        log_q = F.log_softmax(logits, dim=-1)
+                        for b_off in range(log_q.shape[0]):
+                            saved_lp.append(log_q[b_off].to(torch.float16).cpu())
+                    teacher_dom_lp[dname] = saved_lp
+            torch.save(teacher_dom_lp, teacher_lp_path)
+            log_message(f"Saved teacher_dom_lp to {teacher_lp_path}")
     else:
-        baseline_metrics, _ = evaluate_full_benchmark(
+        baseline_metrics, teacher_dom_lp = evaluate_full_benchmark(
             model, tokenizer, eval_suite, None, device, ppl_batch_size=2, mcq_batch_size=4
         )
+        if teacher_dom_lp is not None:
+            torch.save(teacher_dom_lp, teacher_lp_path)
         baseline_metrics["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
         if args.with_reasoning:
             baseline_metrics["extended"] = evaluate_reasoning_and_dpma_extras(model, tokenizer, ext_data, device)
@@ -263,7 +286,8 @@ def main() -> None:
     orig_mlps: List[nn.Module] = [layer.mlp for layer in model.model.layers]
     cal_seqs = _build_balanced_65k_calibration(tokenizer, eval_suite["forbidden_13grams"])
     cos, sin, causal = _build_position_and_mask(model, len(cal_seqs[0]), device, load_dtype)
-    comp_cfg = SequentialCompConfig(alpha_ridge_frac=0.01, alpha_min=0.50, alpha_max=1.70)
+    # Match verified resid_ghost_v2 alpha settings (WT2_1024=24.23) instead of tighter 0.01/[0.50,1.70].
+    comp_cfg = SequentialCompConfig(alpha_ridge_frac=0.005, alpha_min=0.45, alpha_max=1.85)
 
     # Precompute global cross-layer teacher N:M error curves once (used by `global_alloc=True`).
     active_specs = _build_all_specs(args.wave)
@@ -537,7 +561,7 @@ def main() -> None:
         build_sec = round(time.time() - t0, 1)
         ppl_bs, mcq_bs = pick_auto_eval_batches(device)
         metrics, _ = evaluate_full_benchmark(
-            model, tokenizer, eval_suite, None, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
+            model, tokenizer, eval_suite, teacher_dom_lp, device, ppl_batch_size=ppl_bs, mcq_batch_size=mcq_bs
         )
         metrics["wt2_1024"] = compute_wt2_1024(model, tokenizer, device)
         if args.with_reasoning:
