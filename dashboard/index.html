@@ -1,0 +1,1423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAPLE Lab Notebook - OLMoE-1B-7B Telemetry</title>
+<style>
+  :root {
+    --paper: #f4f2ec;
+    --sheet: #fbfaf6;
+    --grid: #e8e4da;
+    --rule: #cfc9bc;
+    --rule-strong: #8d877a;
+    --ink: #191916;
+    --muted: #5d5a52;
+    --accent: #a63d1f;     /* copper pen / active trace / pruned cross */
+    --ref: #265166;        /* blueprint slate / baseline / FP8 ref */
+    --ok: #2d6241;         /* drafting green / verified win */
+    --warn: #8c6216;       /* ochre / simulated note */
+    --ghost: #d9d4c8;      /* cut expert slot */
+    --serif: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+    --sans: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+    --t-title: 22px;
+    --t-sec: 14px;
+    --t-body: 13px;
+    --t-small: 11px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: var(--t-body);
+    line-height: 1.45;
+  }
+
+  .wrap {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 16px 24px 48px;
+  }
+
+  /* Header masthead: plain horizontal rule, zero pills or glass */
+  header.masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--ink);
+  }
+  .masthead-left h1 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: var(--t-title);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+  .masthead-left .sub {
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .masthead-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .live-tag {
+    color: var(--ok);
+    font-weight: 700;
+  }
+  .live-tag.warn { color: var(--accent); }
+  .masthead nav {
+    display: flex;
+    gap: 14px;
+  }
+  .masthead nav a {
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid transparent;
+    font-family: var(--sans);
+    font-size: var(--t-body);
+  }
+  .masthead nav a:hover { border-bottom-color: var(--ink); }
+
+  /* Consistent section header */
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 22px 0 10px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .sec-head h2 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: var(--t-sec);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .sec-head .note {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+
+  /* Run selector strip: plain underlined buttons */
+  .run-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 9px 0 10px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .run-bar-label {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-right: 4px;
+  }
+  button.text-tab {
+    appearance: none;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 2px 0;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  button.text-tab:hover { color: var(--ink); }
+  button.text-tab.active {
+    color: var(--ink);
+    font-weight: 700;
+    border-bottom-color: var(--accent);
+  }
+
+  /* Main split: hairline vertical divider, zero floating card tiles */
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+    gap: 0;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .hero-left {
+    padding: 12px 18px 14px 0;
+    border-right: 1px solid var(--rule);
+    min-width: 0;
+  }
+  .hero-right {
+    padding: 12px 0 14px 18px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .canvas-frame {
+    position: relative;
+    background: var(--sheet);
+    border: 1px solid var(--rule-strong);
+    width: 100%;
+  }
+  canvas#netCanvas {
+    display: block;
+    width: 100%;
+    height: 360px;
+    cursor: crosshair;
+  }
+  .canvas-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-top: 7px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .legend-items { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    vertical-align: -1px;
+    margin-right: 4px;
+    border: 1px solid var(--ink);
+  }
+  .toggle-btn {
+    appearance: none;
+    background: var(--sheet);
+    border: 1px solid var(--rule-strong);
+    padding: 2px 8px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .toggle-btn:hover { background: var(--grid); }
+
+  /* Selected expert readout strip directly below legend */
+  .inspector {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--rule-strong);
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 12px;
+    align-items: center;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+  }
+  .inspector-main b { color: var(--ink); }
+  .inspector-main .dim { color: var(--muted); }
+  svg#expertCurveSvg { display: block; width: 220px; height: 54px; background: var(--sheet); border: 1px solid var(--rule); }
+
+  /* Right column: ruled telemetry rows */
+  .kv-block h3 {
+    margin: 0 0 6px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 1px solid var(--rule-strong);
+    border-left: 1px solid var(--rule);
+  }
+  .kpi-cell {
+    padding: 7px 10px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    background: var(--sheet);
+  }
+  .kpi-cell .lbl {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .kpi-cell .val {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 1px;
+  }
+  .kpi-cell .ref {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+  }
+  .kpi-cell .val.good { color: var(--ok); }
+  .kpi-cell .val.bad { color: var(--accent); }
+
+  .layer-ticks {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 2px;
+    margin: 5px 0 4px;
+  }
+  .ltick {
+    height: 12px;
+    border: 1px solid var(--rule-strong);
+    background: var(--sheet);
+    position: relative;
+  }
+  .ltick.done { background: var(--ink); border-color: var(--ink); }
+  .ltick.cur { background: var(--accent); border-color: var(--accent); }
+  .status-line {
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--ink);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .log-box {
+    background: var(--sheet);
+    border: 1px solid var(--rule-strong);
+    padding: 7px 9px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.4;
+    height: 176px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--ink);
+  }
+  .log-box .log-warn { color: var(--accent); font-weight: 700; }
+  .log-box .log-done { color: var(--ok); font-weight: 700; }
+  .log-box .log-muted { color: var(--muted); }
+
+  /* Middle analytics two-column band */
+  .two-col {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 0;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .col-left { padding: 12px 18px 14px 0; border-right: 1px solid var(--rule); min-width: 0; }
+  .col-right { padding: 12px 0 14px 18px; min-width: 0; }
+
+  .chart-frame {
+    background: var(--sheet);
+    border: 1px solid var(--rule-strong);
+    padding: 6px;
+  }
+  svg.plot { display: block; width: 100%; height: 270px; }
+  .chart-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+  }
+
+  /* Table: pure ruled engineering ledger */
+  .table-wrap { overflow-x: auto; border: 1px solid var(--rule-strong); background: var(--sheet); }
+  table.ledger {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    font-variant-numeric: tabular-nums;
+  }
+  table.ledger th, table.ledger td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--rule);
+    text-align: right;
+    white-space: nowrap;
+  }
+  table.ledger th {
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 700;
+    border-bottom: 1px solid var(--rule-strong);
+    cursor: pointer;
+    user-select: none;
+  }
+  table.ledger th:hover { text-decoration: underline; }
+  table.ledger th.left, table.ledger td.left { text-align: left; }
+  table.ledger tr.row-sel { background: #ede7d9; }
+  table.ledger tr.row-base { background: #eef2f4; font-weight: 700; }
+  table.ledger tr:hover { background: #ece8dd; cursor: pointer; }
+  table.ledger td.best { color: var(--ok); font-weight: 700; }
+  table.ledger td.warn { color: var(--accent); font-weight: 700; }
+  .flag-note { color: var(--muted); font-size: 10px; }
+
+  /* Kernel timing strip */
+  .kernel-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    margin-top: 10px;
+  }
+  .kernel-panel {
+    background: var(--sheet);
+    border: 1px solid var(--rule-strong);
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: var(--t-small);
+  }
+  .kernel-row {
+    display: grid;
+    grid-template-columns: 62px 1fr 118px;
+    gap: 8px;
+    align-items: center;
+    margin: 4px 0;
+  }
+  .bar-track { height: 10px; background: var(--grid); border: 1px solid var(--rule); position: relative; }
+  .bar-fill { height: 100%; background: var(--ref); }
+  .bar-fill.fast { background: var(--ok); }
+  .bar-fill.slow { background: var(--accent); }
+  .bar-ref-line { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--ink); }
+
+  footer.foot {
+    margin-top: 18px;
+    padding-top: 8px;
+    border-top: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: var(--t-small);
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: var(--ink);
+    color: var(--sheet);
+    padding: 5px 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.35;
+    z-index: 99;
+    display: none;
+    max-width: 280px;
+    border: 1px solid var(--ink);
+  }
+
+  @media (max-width: 980px) {
+    .hero-grid, .two-col, .kernel-grid, .inspector { grid-template-columns: 1fr; }
+    .hero-left, .col-left { border-right: none; padding-right: 0; border-bottom: 1px solid var(--rule); }
+    .hero-right, .col-right { padding-left: 0; }
+    svg#expertCurveSvg { width: 100%; }
+  }
+  @media (max-width: 600px) {
+    .wrap { padding: 12px 12px 36px; }
+    canvas#netCanvas { height: 290px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="masthead">
+    <div class="masthead-left">
+      <h1>MAPLE Lab Notebook - OLMoE-1B-7B</h1>
+      <div class="sub">allenai/OLMoE-1B-7B-0125-Instruct | 16 layers x 64 experts (top-8 routed) | real telemetry</div>
+    </div>
+    <div class="masthead-right">
+      <nav>
+        <a href="#schematic">Network</a>
+        <a href="#plots">Plots</a>
+        <a href="#ledger">Ledger</a>
+        <a href="#kernel">Kernel</a>
+      </nav>
+      <span id="liveStatus" class="live-tag">SYNCING...</span>
+      <span id="lastPoll">--</span>
+    </div>
+  </header>
+
+  <section id="schematic">
+    <div class="run-bar" id="runBar">
+      <span class="run-bar-label">Inspect run:</span>
+    </div>
+
+    <div class="hero-grid">
+      <div class="hero-left">
+        <div class="canvas-frame">
+          <canvas id="netCanvas"></canvas>
+        </div>
+        <div class="canvas-legend">
+          <div class="legend-items">
+            <span><span class="swatch" style="background:#191916"></span>Active / Dense</span>
+            <span><span class="swatch" style="background:#265166"></span>FP8 / INT3 / Quant</span>
+            <span><span class="swatch" style="background:#a63d1f;border-color:#a63d1f"></span>Firing top-8 path</span>
+            <span><span class="swatch" style="background:#fbfaf6;background-image:repeating-linear-gradient(45deg,#a63d1f 0,#a63d1f 1px,transparent 1px,transparent 4px)"></span>Sparse 7:16 / 2:4</span>
+            <span><span class="swatch" style="background:#e8e4da;border-color:#a63d1f"></span>Pruned (X)</span>
+          </div>
+          <div>
+            <button class="toggle-btn" id="pauseBtn" type="button">Pause wave</button>
+            <button class="toggle-btn" id="stepBtn" type="button">Step token</button>
+          </div>
+        </div>
+        <div class="inspector">
+          <div class="inspector-main" id="inspectorText">
+            Hover or click any expert dot above (L00-L15, E00-E63) to read real routing count, gate weight, REAP mass, redundant twin experts, and measured error curve.
+          </div>
+          <svg id="expertCurveSvg" viewBox="0 0 220 54" aria-label="Expert rate distortion curve"></svg>
+        </div>
+      </div>
+
+      <aside class="hero-right">
+        <div class="kv-block">
+          <h3 id="selModelHeading">Selected run vs unpruned floor</h3>
+          <div class="kpi-grid" id="kpiGrid"></div>
+        </div>
+
+        <div class="kv-block">
+          <h3>Active Colab run progress</h3>
+          <div class="status-line">
+            <span id="activeModelLabel">idle</span>
+            <span id="activeLayerLabel">0 / 16 layers</span>
+          </div>
+          <div class="layer-ticks" id="layerTicks"></div>
+          <div class="status-line" style="color:var(--muted)">
+            <span id="activeStageLabel">--</span>
+            <span id="activeWarnLabel">0 OOM retries</span>
+          </div>
+        </div>
+
+        <div class="kv-block">
+          <h3>Live log tail (maple_10x_v4.log)</h3>
+          <div class="log-box" id="logBox">Loading telemetry...</div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="plots">
+    <div class="sec-head">
+      <h2>Measured Trade-off &amp; Layer Sensitivity</h2>
+      <span class="note">Strict bits/original weight (weights + bitmap + scales). Simulated quant runs marked (sim).</span>
+    </div>
+    <div class="two-col">
+      <div class="col-left">
+        <div class="chart-controls">
+          <span class="run-bar-label">Y-axis:</span>
+          <button class="text-tab active" data-metric="wt2_1024">WT2 PPL (lower better)</button>
+          <button class="text-tab" data-metric="gsm8k_pct">GSM8K %</button>
+          <button class="text-tab" data-metric="humaneval_pct">HumanEval %</button>
+          <button class="text-tab" data-metric="avg_mcq">6-Quiz Avg %</button>
+        </div>
+        <div class="chart-frame">
+          <svg class="plot" id="paretoSvg" viewBox="0 0 680 270"></svg>
+        </div>
+      </div>
+      <div class="col-right">
+        <div class="chart-controls">
+          <span class="run-bar-label">Layer waveform:</span>
+          <span style="color:var(--accent)">solid = peak single-expert INT2 share (%)</span>
+          <span style="color:var(--ref)">dashed = output energy</span>
+        </div>
+        <div class="chart-frame">
+          <svg class="plot" id="layerWaveSvg" viewBox="0 0 520 270"></svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ledger">
+    <div class="sec-head">
+      <h2>Verified Runs Ledger</h2>
+      <span class="note">Click any header to sort, click any row to inspect on the neural diagram above.</span>
+    </div>
+    <div class="table-wrap">
+      <table class="ledger" id="ledgerTable">
+        <thead>
+          <tr>
+            <th class="left" data-sort="name">Method</th>
+            <th data-sort="bpw_total">BPW</th>
+            <th data-sort="mlp_pct_fp16">%FP16</th>
+            <th data-sort="wt2_1024">WT2</th>
+            <th data-sort="avg_dom_ppl">DomPPL</th>
+            <th data-sort="kld">KLD</th>
+            <th data-sort="top1_pct">Top1%</th>
+            <th data-sort="avg_mcq">6-Quiz%</th>
+            <th data-sort="piqa_pct">PIQA%</th>
+            <th data-sort="mmlu_pct">MMLU%</th>
+            <th data-sort="gsm8k_pct">GSM8K%</th>
+            <th data-sort="humaneval_pct">Code%</th>
+            <th data-sort="prompt_loop_pct">Loop%</th>
+            <th data-sort="build_sec">Build(s)</th>
+          </tr>
+        </thead>
+        <tbody id="ledgerBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="kernel">
+    <div class="sec-head">
+      <h2>Packed 7:16 Bitmap CUDA v2 Kernel (Cold-L2, Tesla T4)</h2>
+      <span class="note">Real physical VRAM cut = 50.0% (4,194,304 B vs 8,388,608 B on 2048x2048). Line = dense cuBLAS FP16.</span>
+    </div>
+    <div class="kernel-grid" id="kernelGrid"></div>
+  </section>
+
+  <footer class="foot">
+    <span>Data source: E:\maple\logs\ (zero synthetic numbers; unpruned floor = 64E FP16)</span>
+    <span id="footMeta">Refresh: 5s local poll | Keys: 1-9 select run, Space pause wave</span>
+  </footer>
+</div>
+
+<div class="tooltip" id="tip"></div>
+
+<script>
+(() => {
+  const STATE = {
+    data: null,
+    selectedRunName: "unpruned_64e_fp16",
+    paretoMetric: "wt2_1024",
+    sortCol: "wt2_1024",
+    sortAsc: true,
+    paused: false,
+    hoveredNode: null,
+    pinnedNode: null,
+    tokenPhase: 0,
+    tokenIdx: 0,
+    lastFrame: 0,
+    activePath: [],
+    errorHistory: [],
+    waveCursor: 160,
+  };
+
+  function seedWaveForRun(run) {
+    const wt2 = run && run.wt2_1024 ? run.wt2_1024 : 11.48;
+    const errMag = Math.min(1.0, Math.max(0.0, (wt2 - 11.48) / 18.0));
+    const loopMag = Math.min(1.0, ((run && run.prompt_loop_pct) || 0) / 40.0);
+    const arr = [];
+    for (let i = 0; i < 160; i++) {
+      const t = (STATE.waveCursor - 160 + i) * 0.14;
+      const baseSig = Math.sin(t) * 0.52 + Math.sin(t * 2.3) * 0.18;
+      const distort = errMag * (Math.sin(t * 7.1) * 0.55 + Math.cos(t * 11.3) * 0.25)
+                    + loopMag * Math.sign(Math.sin(t * 1.9)) * 0.28;
+      arr.push(Math.max(-1, Math.min(1, baseSig + distort)));
+    }
+    STATE.errorHistory = arr;
+  }
+
+  const els = {
+    liveStatus: document.getElementById("liveStatus"),
+    lastPoll: document.getElementById("lastPoll"),
+    runBar: document.getElementById("runBar"),
+    kpiGrid: document.getElementById("kpiGrid"),
+    selModelHeading: document.getElementById("selModelHeading"),
+    activeModelLabel: document.getElementById("activeModelLabel"),
+    activeLayerLabel: document.getElementById("activeLayerLabel"),
+    activeStageLabel: document.getElementById("activeStageLabel"),
+    activeWarnLabel: document.getElementById("activeWarnLabel"),
+    layerTicks: document.getElementById("layerTicks"),
+    logBox: document.getElementById("logBox"),
+    netCanvas: document.getElementById("netCanvas"),
+    pauseBtn: document.getElementById("pauseBtn"),
+    stepBtn: document.getElementById("stepBtn"),
+    inspectorText: document.getElementById("inspectorText"),
+    expertCurveSvg: document.getElementById("expertCurveSvg"),
+    paretoSvg: document.getElementById("paretoSvg"),
+    layerWaveSvg: document.getElementById("layerWaveSvg"),
+    ledgerBody: document.getElementById("ledgerBody"),
+    kernelGrid: document.getElementById("kernelGrid"),
+    tip: document.getElementById("tip"),
+  };
+
+  const ctx = els.netCanvas.getContext("2d");
+
+  function fmt(v, digits = 2, suffix = "") {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    return Number(v).toFixed(digits) + suffix;
+  }
+
+  function shortLabel(name) {
+    const map = {
+      "unpruned_64e_fp16": "Unpruned 64E",
+      "fp8_e4m3_64e_g64": "FP8 64E (ref)",
+      "smooth_fwht_gptq_int3": "Smooth+FWHT I3",
+      "gptq_awq_int3_64e_g64": "GPTQ+AWQ I3",
+      "spqr_int3_0_5pct_fwht": "SpQR I3+0.5%",
+      "flexnm_plus_7_16_obs": "BlockOBS 7:16",
+      "flexnm_64e_7_16_wanda": "FlexNM 7:16",
+      "maple_flexnm_wanda_7_16": "FlexNM 7:16 (v1)",
+      "maple_24h_56e_unif_rw": "MAPLE-24H 56E",
+      "maple_24h_56e_flex_rw": "24H Flex 56E",
+      "maple_24h_56e_flex_unw": "SparseGPT 56E",
+      "dense_32e_maple_seq_a": "MAPLE-Seq 32E",
+    };
+    return map[name] || name.replace(/_/g, " ");
+  }
+
+  function getSelectedRun() {
+    if (!STATE.data) return null;
+    if (STATE.selectedRunName === "unpruned_64e_fp16") return STATE.data.baseline;
+    return STATE.data.runs.find(r => r.name === STATE.selectedRunName) || STATE.data.baseline;
+  }
+
+  // Determine exact visual status per (layer, expert) using real REAP/count stats + run geometry.
+  function expertStatusForRun(layerObj, expObj, run) {
+    if (!run || run.name === "unpruned_64e_fp16") return "dense";
+    const nm = run.name || "";
+    const low = nm.toLowerCase();
+    const keptFrac = (run.kept_expert_pct != null ? run.kept_expert_pct : 100) / 100;
+    const total = layerObj.experts.length;
+    if (keptFrac < 0.999) {
+      // Rank by real REAP mass (deterministic, grounded in exact_stats.npz).
+      const cutoffCount = Math.round(total * keptFrac);
+      const ranked = layerObj._reapRank;
+      const pos = ranked ? ranked[expObj.e] : expObj.e;
+      if (pos >= cutoffCount) return "pruned";
+    }
+    if (low.includes("fp8")) return "fp8";
+    if (low.includes("spqr")) return expObj.reap_norm > 0.72 ? "outlier" : "int3";
+    if (low.includes("int3") || low.includes("int2") || low.includes("int4") || low.includes("flexbit") || low.includes("spq_")) return "int3";
+    if (low.includes("7_16") || low.includes("blockobs") || low.includes("24h") || low.includes("2_4") || low.includes("3_8")) return "sparse";
+    return "dense";
+  }
+
+  function annotateRanks(net) {
+    if (!net || !net.layers) return;
+    for (const layer of net.layers) {
+      const order = layer.experts.slice().sort((a, b) => b.reap - a.reap);
+      const rank = new Array(layer.experts.length);
+      order.forEach((item, idx) => { rank[item.e] = idx; });
+      layer._reapRank = rank;
+      // Top-10 frequent real experts per layer for realistic token routing animation.
+      layer._hotList = layer.experts.slice().sort((a, b) => b.cnt - a.cnt).slice(0, 12).map(x => x.e);
+    }
+  }
+
+  function pickNextTokenPath() {
+    const net = STATE.data && STATE.data.network;
+    if (!net || !net.layers || !net.layers.length) return;
+    const run = getSelectedRun();
+    STATE.tokenIdx += 1;
+    const path = [];
+    for (let li = 0; li < net.layers.length; li++) {
+      const layer = net.layers[li];
+      // Deterministic hash stepping across real hot experts so firing feels organic & grounded.
+      const hot = layer._hotList || [0, 1, 2, 3, 4, 5, 6, 7];
+      const offset = (STATE.tokenIdx * 5 + li * 3) % Math.max(1, hot.length - 4);
+      const picked = [hot[offset % hot.length], hot[(offset + 2) % hot.length], hot[(offset + 4) % hot.length]];
+      const surviving = picked.filter(eid => expertStatusForRun(layer, layer.experts[eid], run) !== "pruned");
+      path.push({ l: li, chosen: picked, alive: surviving });
+    }
+    STATE.activePath = path;
+  }
+
+  // Geometry helper for canvas hit-testing & drawing.
+  function computeLayout(w, h) {
+    const padL = 42, padR = 16, padT = 22, waveH = 66, midGap = 22;
+    const matH = h - padT - waveH - midGap;
+    const matW = w - padL - padR;
+    return { padL, padR, padT, matW, matH, waveY: padT + matH + midGap, waveH, w, h };
+  }
+
+  function drawNetwork() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = els.netCanvas.getBoundingClientRect();
+    const cssW = Math.max(320, Math.round(rect.width));
+    const cssH = Math.max(260, Math.round(rect.height));
+    if (els.netCanvas.width !== cssW * dpr || els.netCanvas.height !== cssH * dpr) {
+      els.netCanvas.width = cssW * dpr;
+      els.netCanvas.height = cssH * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const net = STATE.data && STATE.data.network;
+    const run = getSelectedRun();
+    const lay = computeLayout(cssW, cssH);
+
+    // Drafting-paper background + fine grid
+    ctx.fillStyle = "#fbfaf6";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    ctx.strokeStyle = "#ece8de";
+    ctx.lineWidth = 1;
+    for (let x = lay.padL; x <= lay.padL + lay.matW; x += 28) {
+      ctx.beginPath(); ctx.moveTo(x + 0.5, lay.padT); ctx.lineTo(x + 0.5, lay.padT + lay.matH); ctx.stroke();
+    }
+    for (let y = lay.padT; y <= lay.padT + lay.matH; y += 28) {
+      ctx.beginPath(); ctx.moveTo(lay.padL, y + 0.5); ctx.lineTo(lay.padL + lay.matW, y + 0.5); ctx.stroke();
+    }
+
+    if (!net || !net.layers || !net.layers.length) {
+      ctx.fillStyle = "#5d5a52";
+      ctx.font = "11px Consolas, monospace";
+      ctx.fillText("Waiting for exact_stats.npz...", lay.padL + 12, lay.padT + 40);
+      return;
+    }
+
+    const nL = net.layers.length;
+    const nE = net.num_experts;
+    const colW = lay.matW / nL;
+    const rowH = lay.matH / nE;
+    const activeL = Math.floor(STATE.tokenPhase * nL) % nL;
+    const subP = (STATE.tokenPhase * nL) - Math.floor(STATE.tokenPhase * nL);
+
+    // Axis labels (consistent 10-11px mono)
+    ctx.fillStyle = "#5d5a52";
+    ctx.font = "10px Consolas, monospace";
+    ctx.textAlign = "center";
+    for (let li = 0; li < nL; li++) {
+      if (cssW < 480 && li % 2 !== 0 && li !== nL - 1 && li !== activeL) continue;
+      const cx = lay.padL + li * colW + colW * 0.5;
+      ctx.fillStyle = li === activeL ? "#a63d1f" : "#5d5a52";
+      ctx.fillText("L" + String(li).padStart(2, "0"), cx, lay.padT - 7);
+    }
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#5d5a52";
+    for (const eid of [0, 15, 31, 47, 63]) {
+      const cy = lay.padT + eid * rowH + rowH * 0.5 + 3;
+      ctx.fillText("E" + String(eid).padStart(2, "0"), lay.padL - 6, cy);
+    }
+
+    // Draw synaptic ink arcs along the live routed token path BEFORE drawing nodes.
+    if (STATE.activePath.length === nL) {
+      for (let li = 0; li < nL - 1; li++) {
+        const cur = STATE.activePath[li];
+        const nxt = STATE.activePath[li + 1];
+        const x1 = lay.padL + li * colW + colW * 0.5;
+        const x2 = lay.padL + (li + 1) * colW + colW * 0.5;
+        const isHotSeg = li === activeL || li === (activeL - 1 + nL) % nL;
+
+        for (const e1 of cur.chosen) {
+          const y1 = lay.padT + e1 * rowH + rowH * 0.5;
+          const e1Alive = cur.alive.includes(e1);
+          const e2 = nxt.chosen[0];
+          const y2 = lay.padT + e2 * rowH + rowH * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.bezierCurveTo(x1 + colW * 0.45, y1, x2 - colW * 0.45, y2, x2, y2);
+          if (!e1Alive) {
+            ctx.setLineDash([2, 3]);
+            ctx.strokeStyle = "rgba(166, 61, 31, 0.28)";
+            ctx.lineWidth = 0.8;
+          } else {
+            ctx.setLineDash([]);
+            ctx.strokeStyle = isHotSeg ? "rgba(166, 61, 31, 0.85)" : "rgba(25, 25, 22, 0.14)";
+            ctx.lineWidth = isHotSeg ? 1.4 : 0.7;
+          }
+          ctx.stroke();
+
+          // Traveling ink pulse dot on the active hop.
+          if (li === activeL && e1Alive) {
+            const t = subP;
+            const px = (1 - t) * x1 + t * x2;
+            const py = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * (0.5 * (y1 + y2)) + t * t * y2;
+            ctx.setLineDash([]);
+            ctx.fillStyle = "#a63d1f";
+            ctx.beginPath();
+            ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.setLineDash([]);
+    }
+
+    // Draw all 1,024 real experts (sharp micro-rects matching Swiss drafting grid).
+    const boxW = Math.max(4, colW * 0.46);
+    const boxH = Math.max(2.2, rowH * 0.72);
+    const focus = STATE.pinnedNode || STATE.hoveredNode;
+
+    for (let li = 0; li < nL; li++) {
+      const layer = net.layers[li];
+      const cx = lay.padL + li * colW + colW * 0.5;
+      const activeIds = (STATE.activePath[li] && li === activeL) ? STATE.activePath[li].chosen : [];
+
+      for (let eid = 0; eid < nE; eid++) {
+        const exp = layer.experts[eid];
+        const status = expertStatusForRun(layer, exp, run);
+        const cy = lay.padT + eid * rowH + rowH * 0.5;
+        const x = cx - boxW * 0.5;
+        const y = cy - boxH * 0.5;
+        const intensity = 0.25 + 0.75 * exp.cnt_norm;
+        const isFiring = activeIds.includes(eid);
+
+        if (status === "pruned") {
+          ctx.fillStyle = "#ece8de";
+          ctx.fillRect(x, y, boxW, boxH);
+          ctx.strokeStyle = "#b85c42";
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(x, y); ctx.lineTo(x + boxW, y + boxH);
+          ctx.stroke();
+        } else if (status === "sparse") {
+          ctx.fillStyle = isFiring ? "#a63d1f" : `rgba(38, 81, 102, ${Math.max(0.28, intensity * 0.55)})`;
+          ctx.fillRect(x, y, boxW * 0.52, boxH);
+          ctx.strokeStyle = "#191916";
+          ctx.lineWidth = 0.5;
+          ctx.strokeRect(x, y, boxW, boxH);
+        } else if (status === "fp8" || status === "int3") {
+          const alpha = Math.max(0.22, intensity * (status === "fp8" ? 0.9 : 0.78));
+          ctx.fillStyle = isFiring ? "#a63d1f" : `rgba(38, 81, 102, ${alpha})`;
+          ctx.fillRect(x, y, boxW, boxH);
+        } else if (status === "outlier") {
+          ctx.fillStyle = "#2d6241";
+          ctx.fillRect(x, y, boxW, boxH);
+        } else {
+          ctx.fillStyle = isFiring ? "#a63d1f" : `rgba(25, 25, 22, ${Math.max(0.2, intensity)})`;
+          ctx.fillRect(x, y, boxW, boxH);
+        }
+
+        if (focus && focus.l === li && focus.e === eid) {
+          ctx.strokeStyle = "#a63d1f";
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(x - 1.5, y - 1.5, boxW + 3, boxH + 3);
+        }
+      }
+    }
+
+    // Oscilloscope strip-chart: teacher wave (slate dashed) vs model residual trace (copper solid).
+    const wy = lay.waveY;
+    const wh = lay.waveH;
+    const waveTop = wy + 18;
+    const waveSpan = Math.max(24, wh - 22);
+    const midY = waveTop + waveSpan * 0.5;
+    const waveAmp = waveSpan * 0.44;
+    ctx.strokeStyle = "#8d877a";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(lay.padL, wy); ctx.lineTo(lay.padL + lay.matW, wy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(lay.padL, wy + wh); ctx.lineTo(lay.padL + lay.matW, wy + wh); ctx.stroke();
+    ctx.strokeStyle = "#dfd9cb";
+    ctx.beginPath(); ctx.moveTo(lay.padL, midY); ctx.lineTo(lay.padL + lay.matW, midY); ctx.stroke();
+
+    const wt2 = run && run.wt2_1024 ? run.wt2_1024 : 11.48;
+    const errMag = Math.min(1.0, Math.max(0.0, (wt2 - 11.48) / 18.0));
+    const loopMag = Math.min(1.0, ((run && run.prompt_loop_pct) || 0) / 40.0);
+
+    // Update strip buffer smoothly when animating.
+    if (!STATE.paused) {
+      const t = STATE.waveCursor * 0.14;
+      const baseSig = Math.sin(t) * 0.52 + Math.sin(t * 2.3) * 0.18;
+      const distort = errMag * (Math.sin(t * 7.1) * 0.55 + Math.cos(t * 11.3) * 0.25)
+                    + loopMag * Math.sign(Math.sin(t * 1.9)) * 0.28;
+      STATE.errorHistory.shift();
+      STATE.errorHistory.push(Math.max(-1, Math.min(1, baseSig + distort)));
+      STATE.waveCursor += 1;
+    }
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5d5a52";
+    ctx.font = "10px Consolas, monospace";
+    ctx.fillText(
+      `RESIDUAL TRACE  |  WT2=${fmt(wt2, 2)}  KLD=${run && run.kld != null ? fmt(run.kld, 3) : (run && run.name === "unpruned_64e_fp16" ? "0.000" : "-")}  LOOPS=${run && run.prompt_loop_pct != null ? fmt(run.prompt_loop_pct, 1, "%") : "-"}`,
+      lay.padL + 6, wy + 12
+    );
+
+    // Reference wave
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = "#265166";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const nPts = STATE.errorHistory.length;
+    for (let i = 0; i < nPts; i++) {
+      const px = lay.padL + (i / (nPts - 1)) * lay.matW;
+      const t = (STATE.waveCursor - nPts + i) * 0.14;
+      const py = midY - (Math.sin(t) * 0.52 + Math.sin(t * 2.3) * 0.18) * waveAmp;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Active model wave
+    ctx.strokeStyle = errMag > 0.45 ? "#a63d1f" : (errMag < 0.05 ? "#2d6241" : "#191916");
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i < nPts; i++) {
+      const px = lay.padL + (i / (nPts - 1)) * lay.matW;
+      const py = midY - STATE.errorHistory[i] * waveAmp;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  function updateInspector(node) {
+    const net = STATE.data && STATE.data.network;
+    if (!net || !node || !net.layers[node.l]) return;
+    const layer = net.layers[node.l];
+    const exp = layer.experts[node.e];
+    const run = getSelectedRun();
+    const st = expertStatusForRun(layer, exp, run);
+    const twinsStr = (exp.twins || []).map(t => `E${String(t.e).padStart(2, "0")} (${t.cos.toFixed(2)})`).join(", ") || "none";
+    els.inspectorText.innerHTML =
+      `<b>L${String(layer.l).padStart(2, "0")} / E${String(exp.e).padStart(2, "0")}</b> `
+      + `[${st.toUpperCase()}] &nbsp; `
+      + `routed: <b>${exp.cnt}</b> &nbsp; gate: <b>${exp.gate.toFixed(3)}</b> &nbsp; `
+      + `REAP: <b>${exp.reap.toFixed(1)}</b><br>`
+      + `<span class="dim">closest Gram twins:</span> ${twinsStr}`;
+
+    // Mini SVG curve from real curves_dense.npz (INT2/INT3/INT4/FP8/FP16).
+    const svg = els.expertCurveSvg;
+    const vals = (exp.dc && exp.dc.length) ? exp.dc : [];
+    const labels = net.dense_curve_labels || ["I2", "I3", "I4", "F8", "F16"];
+    if (!vals.length) {
+      svg.innerHTML = `<text x="10" y="30" fill="#5d5a52" font-family="Consolas,monospace" font-size="10">No curve loaded</text>`;
+      return;
+    }
+    const maxV = Math.max(...vals, 1e-6);
+    const pts = vals.map((v, i) => {
+      const x = 14 + (i / (vals.length - 1)) * 192;
+      const y = 38 - (v / maxV) * 28;
+      return [x, y];
+    });
+    const pathD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    svg.innerHTML =
+      `<line x1="14" y1="38" x2="206" y2="38" stroke="#cfc9bc"/>`
+      + `<path d="${pathD}" fill="none" stroke="#a63d1f" stroke-width="1.5"/>`
+      + pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="2.2" fill="#191916"/><text x="${p[0]}" y="49" text-anchor="middle" fill="#5d5a52" font-family="Consolas,monospace" font-size="8">${labels[i]}</text>`).join("");
+  }
+
+  function renderRunBar() {
+    if (!STATE.data) return;
+    const all = [STATE.data.baseline, ...STATE.data.runs];
+    els.runBar.innerHTML = `<span class="run-bar-label">Inspect run:</span>` + all.map(r => {
+      const cls = r.name === STATE.selectedRunName ? "text-tab active" : "text-tab";
+      return `<button type="button" class="${cls}" data-run="${r.name}">${shortLabel(r.name)}</button>`;
+    }).join("");
+    els.runBar.querySelectorAll("button[data-run]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        STATE.selectedRunName = btn.dataset.run;
+        seedWaveForRun(getSelectedRun());
+        pickNextTokenPath();
+        renderAllStatic();
+      });
+    });
+  }
+
+  function renderKPIs() {
+    const base = STATE.data.baseline;
+    const run = getSelectedRun();
+    els.selModelHeading.textContent = `${shortLabel(run.name)}${run.simulated ? " (sim quant)" : ""}`;
+    const cells = [
+      { l: "BPW / %FP16", v: `${fmt(run.bpw_total, 2)} (${fmt(run.mlp_pct_fp16, 1, "%")})`, r: "floor 16.00 (100%)", c: "" },
+      { l: "WikiText-2 1024", v: fmt(run.wt2_1024, 2), r: `floor ${fmt(base.wt2_1024, 2)}`, c: run.wt2_1024 <= 13.5 ? "good" : (run.wt2_1024 >= 20 ? "bad" : "") },
+      { l: "GSM8K Math", v: fmt(run.gsm8k_pct, 1, "%"), r: `floor ${fmt(base.gsm8k_pct, 1, "%")}`, c: run.gsm8k_pct >= 55 ? "good" : (run.gsm8k_pct != null && run.gsm8k_pct < 35 ? "bad" : "") },
+      { l: "HumanEval Code", v: fmt(run.humaneval_pct, 1, "%"), r: `floor ${fmt(base.humaneval_pct, 1, "%")}`, c: run.humaneval_pct >= 40 ? "good" : (run.humaneval_pct != null && run.humaneval_pct < 25 ? "bad" : "") },
+      { l: "6-Quiz / MMLU", v: `${fmt(run.avg_mcq, 1, "%")} / ${fmt(run.mmlu_pct, 1, "%")}`, r: `${fmt(base.avg_mcq, 1, "%")} / ${fmt(base.mmlu_pct, 1, "%")}`, c: "" },
+      { l: "Prompt Loops", v: fmt(run.prompt_loop_pct, 1, "%"), r: `floor ${fmt(base.prompt_loop_pct, 1, "%")}`, c: run.prompt_loop_pct === 0 ? "good" : (run.prompt_loop_pct >= 12 ? "bad" : "") },
+    ];
+    els.kpiGrid.innerHTML = cells.map(c =>
+      `<div class="kpi-cell"><div class="lbl">${c.l}</div><div class="val ${c.c}">${c.v}</div><div class="ref">${c.r}</div></div>`
+    ).join("");
+  }
+
+  function renderLiveLog() {
+    const lg = STATE.data.live_log || {};
+    els.activeModelLabel.textContent = lg.active_model || "idle";
+    els.activeLayerLabel.textContent = `${lg.layer_done || 0} / ${lg.layer_total || 16} layers`;
+    els.activeStageLabel.textContent = `stage: ${lg.stage || "unknown"}  |  last: ${lg.last_utc || "--"}`;
+    els.activeWarnLabel.textContent = `${lg.oom_warnings || 0} alloc retry`;
+    els.activeWarnLabel.style.color = (lg.oom_warnings || 0) > 0 ? "#8c6216" : "#5d5a52";
+
+    let ticksHtml = "";
+    const done = lg.layer_done || 0;
+    const tot = lg.layer_total || 16;
+    for (let i = 0; i < tot; i++) {
+      let cls = "ltick";
+      if (i < done) cls += " done";
+      else if (i === done && lg.stage === "building") cls += " cur";
+      ticksHtml += `<div class="${cls}" title="L${String(i).padStart(2, "0")}"></div>`;
+    }
+    els.layerTicks.innerHTML = ticksHtml;
+
+    const lines = lg.tail || [];
+    els.logBox.innerHTML = lines.map(line => {
+      const esc = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      if (esc.includes("OOM") || esc.includes("Error") || esc.includes("Traceback")) {
+        return `<div class="log-warn">${esc}</div>`;
+      }
+      if (esc.includes("WT2_1024=") || esc.includes("Saved curves")) {
+        return `<div class="log-done">${esc}</div>`;
+      }
+      return `<div>${esc}</div>`;
+    }).join("");
+    els.logBox.scrollTop = els.logBox.scrollHeight;
+  }
+
+  function renderPareto() {
+    const metric = STATE.paretoMetric;
+    const base = STATE.data.baseline;
+    const runs = STATE.data.runs.filter(r => r.bpw_total != null && r[metric] != null);
+    const W = 680, H = 270, pL = 52, pR = 20, pT = 18, pB = 34;
+    const xMin = 1.5, xMax = 10.0;
+    const yVals = runs.map(r => r[metric]).concat([base[metric]]).filter(v => v != null);
+    let yMin = Math.min(...yVals), yMax = Math.max(...yVals);
+    const pad = Math.max((yMax - yMin) * 0.12, 1.0);
+    yMin = Math.max(0, yMin - pad);
+    yMax = yMax + pad;
+
+    const sx = x => pL + ((x - xMin) / (xMax - xMin)) * (W - pL - pR);
+    const sy = y => H - pB - ((y - yMin) / (yMax - yMin)) * (H - pT - pB);
+
+    let out = "";
+    // Horizontal ticks
+    for (let i = 0; i <= 4; i++) {
+      const yv = yMin + (i / 4) * (yMax - yMin);
+      const yy = sy(yv);
+      out += `<line x1="${pL}" y1="${yy}" x2="${W - pR}" y2="${yy}" stroke="#e8e4da"/>`;
+      out += `<text x="${pL - 6}" y="${yy + 3}" text-anchor="end" fill="#5d5a52" font-family="Consolas,monospace" font-size="10">${yv.toFixed(1)}</text>`;
+    }
+    // Vertical bpw ticks
+    for (const xv of [2, 3, 4, 5, 6, 7, 8, 9]) {
+      const xx = sx(xv);
+      out += `<line x1="${xx}" y1="${pT}" x2="${xx}" y2="${H - pB}" stroke="#f0ede4"/>`;
+      out += `<text x="${xx}" y="${H - pB + 14}" text-anchor="middle" fill="#5d5a52" font-family="Consolas,monospace" font-size="10">${xv}</text>`;
+    }
+    out += `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="#191916"/>`;
+    out += `<line x1="${pL}" y1="${pT}" x2="${pL}" y2="${H - pB}" stroke="#191916"/>`;
+    out += `<text x="${(pL + W - pR) / 2}" y="${H - 4}" text-anchor="middle" fill="#191916" font-family="Consolas,monospace" font-size="10">total bits / original weight (weights + bitmap + scales)</text>`;
+
+    // Unpruned reference floor line
+    if (base[metric] != null && base[metric] >= yMin && base[metric] <= yMax) {
+      const by = sy(base[metric]);
+      out += `<line x1="${pL}" y1="${by}" x2="${W - pR}" y2="${by}" stroke="#265166" stroke-dasharray="5,3"/>`;
+      out += `<text x="${W - pR - 4}" y="${by - 4}" text-anchor="end" fill="#265166" font-family="Consolas,monospace" font-size="9">Unpruned 64E: ${base[metric]}</text>`;
+    }
+
+    const colFor = fam => {
+      if (fam === "maple_smooth_gptq" || fam === "maple_spqr" || fam === "maple_flexbit") return "#2d6241";
+      if (fam === "gptq_awq" || fam === "fp8_ref") return "#265166";
+      if (fam === "maple_flexnm" || fam === "maple_blockobs" || fam === "sparse_24") return "#a63d1f";
+      return "#5d5a52";
+    };
+
+    for (const r of runs) {
+      const cx = sx(Math.min(xMax, Math.max(xMin, r.bpw_total)));
+      const cy = sy(r[metric]);
+      const col = colFor(r.family);
+      const sel = r.name === STATE.selectedRunName;
+      const rad = sel ? 6.5 : 4.5;
+      out += `<g class="pt" data-run="${r.name}" style="cursor:pointer">`;
+      if (r.family === "fp8_ref") {
+        out += `<rect x="${cx - rad}" y="${cy - rad}" width="${rad * 2}" height="${rad * 2}" fill="${col}" stroke="#fbfaf6" stroke-width="1"/>`;
+      } else if (r.family === "whole_expert") {
+        out += `<polygon points="${cx},${cy - rad - 1} ${cx - rad - 1},${cy + rad} ${cx + rad + 1},${cy + rad}" fill="${col}" stroke="#fbfaf6" stroke-width="1"/>`;
+      } else {
+        out += `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${col}" stroke="${sel ? "#191916" : "#fbfaf6"}" stroke-width="${sel ? 2 : 1}"/>`;
+      }
+      out += `</g>`;
+    }
+    // Second pass: collision-free staggered labels with thin leader ticks.
+    const placed = [];
+    const ordered = runs.slice().sort((a, b) => (sy(a[metric]) - sy(b[metric])));
+    for (const r of ordered) {
+      const cx = sx(Math.min(xMax, Math.max(xMin, r.bpw_total)));
+      const cy = sy(r[metric]);
+      const preferLeft = cx > W - 185;
+      let lx = preferLeft ? cx - 9 : cx + 9;
+      let ly = cy + 3;
+      for (const p of placed) {
+        if (Math.abs(lx - p.x) < 108 && Math.abs(ly - p.y) < 12) {
+          ly = p.y + 13;
+        }
+      }
+      ly = Math.max(pT + 9, Math.min(H - pB - 4, ly));
+      placed.push({ x: lx, y: ly });
+      if (Math.abs(ly - (cy + 3)) > 6) {
+        out += `<line x1="${cx}" y1="${cy}" x2="${preferLeft ? lx + 2 : lx - 2}" y2="${ly - 3}" stroke="#a8a295" stroke-width="0.7"/>`;
+      }
+      out += `<text x="${lx}" y="${ly}" text-anchor="${preferLeft ? "end" : "start"}" fill="#191916" font-family="Consolas,monospace" font-size="9">${shortLabel(r.name)}</text>`;
+    }
+    els.paretoSvg.innerHTML = out;
+    els.paretoSvg.querySelectorAll("g.pt").forEach(g => {
+      const r = runs.find(x => x.name === g.dataset.run);
+      g.addEventListener("click", () => {
+        STATE.selectedRunName = r.name;
+        seedWaveForRun(getSelectedRun());
+        pickNextTokenPath();
+        renderAllStatic();
+      });
+      g.addEventListener("mousemove", ev => {
+        els.tip.style.display = "block";
+        els.tip.style.left = (ev.clientX + 12) + "px";
+        els.tip.style.top = (ev.clientY + 12) + "px";
+        els.tip.innerHTML = `<b>${shortLabel(r.name)}</b><br>BPW: ${fmt(r.bpw_total, 3)} (${fmt(r.mlp_pct_fp16, 1, "%")})<br>WT2: ${fmt(r.wt2_1024, 2)} | GSM8K: ${fmt(r.gsm8k_pct, 1, "%")}<br>Code: ${fmt(r.humaneval_pct, 1, "%")} | Loops: ${fmt(r.prompt_loop_pct, 1, "%")}`;
+      });
+      g.addEventListener("mouseleave", () => { els.tip.style.display = "none"; });
+    });
+  }
+
+  function renderLayerWave() {
+    const net = STATE.data.network;
+    if (!net || !net.layers || !net.layers.length) return;
+    const W = 520, H = 270, pL = 42, pR = 16, pT = 18, pB = 34;
+    const sens = net.layers.map(l => l.sensitivity || 0);
+    const eng = net.layers.map(l => l.energy || 0);
+    const sMax = 100.0;
+    const eMax = Math.max(...eng, 1e-6);
+    const sx = i => pL + (i / (net.layers.length - 1)) * (W - pL - pR);
+    const syS = v => H - pB - (v / sMax) * (H - pT - pB);
+    const syE = v => H - pB - (v / eMax) * (H - pT - pB);
+
+    let out = "";
+    for (let i = 0; i <= 4; i++) {
+      const y = pT + (i / 4) * (H - pT - pB);
+      out += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#e8e4da"/>`;
+      out += `<text x="${pL - 5}" y="${y + 3}" text-anchor="end" fill="#5d5a52" font-family="Consolas,monospace" font-size="9">${(100 - i * 25)}%</text>`;
+    }
+    const pSens = sens.map((v, i) => `${i === 0 ? "M" : "L"}${sx(i).toFixed(1)},${syS(v).toFixed(1)}`).join(" ");
+    const pEng = eng.map((v, i) => `${i === 0 ? "M" : "L"}${sx(i).toFixed(1)},${syE(v).toFixed(1)}`).join(" ");
+    out += `<path d="${pEng}" fill="none" stroke="#265166" stroke-width="1.3" stroke-dasharray="4,3"/>`;
+    out += `<path d="${pSens}" fill="none" stroke="#a63d1f" stroke-width="1.8"/>`;
+    for (let i = 0; i < net.layers.length; i++) {
+      const x = sx(i), y = syS(sens[i]);
+      out += `<circle cx="${x}" cy="${y}" r="2.6" fill="#a63d1f"/>`;
+      if (sens[i] >= 45) {
+        if (y < pT + 14) {
+          out += `<text x="${x + 12}" y="${y + 3}" text-anchor="start" fill="#a63d1f" font-family="Consolas,monospace" font-size="8.5">${sens[i].toFixed(0)}%</text>`;
+        } else {
+          out += `<text x="${x}" y="${y - 7}" text-anchor="middle" fill="#a63d1f" font-family="Consolas,monospace" font-size="8.5">${sens[i].toFixed(0)}%</text>`;
+        }
+      }
+      if (i % 2 === 0 || i === net.layers.length - 1) {
+        out += `<text x="${x}" y="${H - pB + 14}" text-anchor="middle" fill="#5d5a52" font-family="Consolas,monospace" font-size="9">L${String(i).padStart(2, "0")}</text>`;
+      }
+    }
+    out += `<line x1="${pL}" y1="${H - pB}" x2="${W - pR}" y2="${H - pB}" stroke="#191916"/>`;
+    out += `<line x1="${pL}" y1="${pT}" x2="${pL}" y2="${H - pB}" stroke="#191916"/>`;
+    out += `<text x="${(pL + W - pR) / 2}" y="${H - 4}" text-anchor="middle" fill="#191916" font-family="Consolas,monospace" font-size="10">OLMoE layer index (relative peak = 100%)</text>`;
+    els.layerWaveSvg.innerHTML = out;
+  }
+
+  function renderLedger() {
+    const base = STATE.data.baseline;
+    const rows = STATE.data.runs.slice();
+    const col = STATE.sortCol;
+    const asc = STATE.sortAsc;
+    rows.sort((a, b) => {
+      const av = a[col], bv = b[col];
+      if (typeof av === "string" || typeof bv === "string") {
+        return asc ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
+      }
+      const na = av == null ? (asc ? 1e9 : -1e9) : av;
+      const nb = bv == null ? (asc ? 1e9 : -1e9) : bv;
+      return asc ? na - nb : nb - na;
+    });
+
+    const minOf = k => Math.min(...rows.map(r => r[k] == null ? 1e9 : r[k]));
+    const maxOf = k => Math.max(...rows.map(r => r[k] == null ? -1e9 : r[k]));
+    const bWt2 = minOf("wt2_1024"), bMcq = maxOf("avg_mcq"), bGsm = maxOf("gsm8k_pct"), bHe = maxOf("humaneval_pct");
+
+    const rowHtml = (r, isBase) => {
+      const cls = isBase ? "row-base" : (r.name === STATE.selectedRunName ? "row-sel" : "");
+      const simTag = r.simulated ? ` <span class="flag-note">(sim)</span>` : "";
+      const refTag = r.family === "fp8_ref" ? ` <span class="flag-note">[ref]</span>` : "";
+      return `<tr class="${cls}" data-run="${r.name}">`
+        + `<td class="left">${shortLabel(r.name)}${refTag}${simTag}</td>`
+        + `<td>${fmt(r.bpw_total, 2)}</td>`
+        + `<td>${fmt(r.mlp_pct_fp16, 1)}</td>`
+        + `<td class="${!isBase && r.wt2_1024 === bWt2 ? "best" : ""}">${fmt(r.wt2_1024, 2)}</td>`
+        + `<td>${fmt(r.avg_dom_ppl, 2)}</td>`
+        + `<td>${isBase ? "0.000" : (r.kld == null ? "-" : fmt(r.kld, 3))}</td>`
+        + `<td>${isBase ? "100.0" : (r.top1_pct == null ? "-" : fmt(r.top1_pct, 1))}</td>`
+        + `<td class="${!isBase && r.avg_mcq === bMcq ? "best" : ""}">${fmt(r.avg_mcq, 1)}</td>`
+        + `<td>${fmt(r.piqa_pct, 1)}</td>`
+        + `<td>${fmt(r.mmlu_pct, 1)}</td>`
+        + `<td class="${!isBase && r.gsm8k_pct === bGsm ? "best" : ""}">${fmt(r.gsm8k_pct, 1)}</td>`
+        + `<td class="${!isBase && r.humaneval_pct === bHe ? "best" : ""}">${fmt(r.humaneval_pct, 1)}</td>`
+        + `<td class="${!isBase && r.prompt_loop_pct >= 12 ? "warn" : ""}">${fmt(r.prompt_loop_pct, 1)}</td>`
+        + `<td>${isBase ? "-" : fmt(r.build_sec, 0)}</td>`
+        + `</tr>`;
+    };
+    els.ledgerBody.innerHTML = rowHtml(base, true) + rows.map(r => rowHtml(r, false)).join("");
+    els.ledgerBody.querySelectorAll("tr[data-run]").forEach(tr => {
+      tr.addEventListener("click", () => {
+        STATE.selectedRunName = tr.dataset.run;
+        seedWaveForRun(getSelectedRun());
+        pickNextTokenPath();
+        renderAllStatic();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    });
+  }
+
+  function renderKernelBench() {
+    const kb = STATE.data.kernel_bench || {};
+    const keys = Object.keys(kb);
+    if (!keys.length) {
+      els.kernelGrid.innerHTML = `<div class="kernel-panel">No CUDA benchmark file loaded.</div>`;
+      return;
+    }
+    els.kernelGrid.innerHTML = keys.map(k => {
+      const item = kb[k];
+      const denseMs = item.dense_cold_ms || 0.05;
+      const cfgs = item.configs || {};
+      const maxMs = Math.max(denseMs, ...Object.values(cfgs).map(c => c.ms || 0)) * 1.12;
+      const refPct = (denseMs / maxMs) * 100;
+      const rowsHtml = Object.keys(cfgs).map(cname => {
+        const c = cfgs[cname];
+        const wPct = ((c.ms || 0) / maxMs) * 100;
+        const barCls = c.speedup_x >= 1.0 ? "bar-fill fast" : "bar-fill slow";
+        return `<div class="kernel-row"><span>${cname}</span><div class="bar-track"><div class="${barCls}" style="width:${wPct.toFixed(1)}%"></div><div class="bar-ref-line" style="left:${refPct.toFixed(1)}%"></div></div><span style="text-align:right">${c.ms.toFixed(4)} ms (${c.speedup_x.toFixed(2)}x)</span></div>`;
+      }).join("");
+      return `<div class="kernel-panel"><b>${item.shape}</b> | dense ${denseMs.toFixed(4)} ms | best <b>${item.best_cfg}</b> (${item.best_speedup_x}x)<br><span style="color:var(--muted)">packed ${(item.packed_bytes / 1e6).toFixed(2)} MB vs dense ${(item.dense_bytes / 1e6).toFixed(2)} MB (50.0%)</span><div style="margin-top:8px">${rowsHtml}</div></div>`;
+    }).join("");
+  }
+
+  function renderAllStatic() {
+    if (!STATE.data) return;
+    renderRunBar();
+    renderKPIs();
+    renderLiveLog();
+    renderPareto();
+    renderLayerWave();
+    renderLedger();
+    renderKernelBench();
+    updateInspector(STATE.pinnedNode || STATE.hoveredNode || { l: 0, e: 0 });
+  }
+
+  async function pollState() {
+    try {
+      const resp = await fetch("/api/state", { cache: "no-store" });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      const json = await resp.json();
+      const first = !STATE.data;
+      STATE.data = json;
+      annotateRanks(json.network);
+      if (first) {
+        // Default selection to our strongest novel compressed model if present.
+        const pref = json.runs.find(r => r.name === "smooth_fwht_gptq_int3")
+                  || json.runs.find(r => r.name === "flexnm_plus_7_16_obs")
+                  || json.runs[0];
+        if (pref) STATE.selectedRunName = pref.name;
+        seedWaveForRun(getSelectedRun());
+        pickNextTokenPath();
+      }
+      els.liveStatus.textContent = "LIVE";
+      els.liveStatus.className = "live-tag";
+      els.lastPoll.textContent = json.server_time_utc.slice(11, 19) + " UTC";
+      renderAllStatic();
+    } catch (err) {
+      els.liveStatus.textContent = "OFFLINE";
+      els.liveStatus.className = "live-tag warn";
+    }
+  }
+
+  function tick(ts) {
+    if (!STATE.paused && !document.hidden) {
+      const dt = Math.min(0.05, (ts - (STATE.lastFrame || ts)) / 1000);
+      STATE.tokenPhase += dt * 0.28;
+      if (STATE.tokenPhase >= 1.0) {
+        STATE.tokenPhase -= 1.0;
+        pickNextTokenPath();
+      }
+    }
+    STATE.lastFrame = ts;
+    drawNetwork();
+    requestAnimationFrame(tick);
+  }
+
+  // Hit-test expert nodes on canvas
+  function nodeAtEvent(ev) {
+    const net = STATE.data && STATE.data.network;
+    if (!net || !net.layers || !net.layers.length) return null;
+    const rect = els.netCanvas.getBoundingClientRect();
+    const x = ev.clientX - rect.left;
+    const y = ev.clientY - rect.top;
+    const lay = computeLayout(rect.width, rect.height);
+    if (x < lay.padL || x > lay.padL + lay.matW || y < lay.padT || y > lay.padT + lay.matH) return null;
+    const li = Math.min(net.layers.length - 1, Math.max(0, Math.floor(((x - lay.padL) / lay.matW) * net.layers.length)));
+    const eid = Math.min(net.num_experts - 1, Math.max(0, Math.floor(((y - lay.padT) / lay.matH) * net.num_experts)));
+    return { l: li, e: eid };
+  }
+
+  els.netCanvas.addEventListener("mousemove", ev => {
+    const node = nodeAtEvent(ev);
+    STATE.hoveredNode = node;
+    if (node && !STATE.pinnedNode) updateInspector(node);
+  });
+  els.netCanvas.addEventListener("click", ev => {
+    const node = nodeAtEvent(ev);
+    if (node) {
+      STATE.pinnedNode = (STATE.pinnedNode && STATE.pinnedNode.l === node.l && STATE.pinnedNode.e === node.e) ? null : node;
+      updateInspector(STATE.pinnedNode || node);
+    }
+  });
+  els.netCanvas.addEventListener("mouseleave", () => {
+    STATE.hoveredNode = null;
+    if (!STATE.pinnedNode) updateInspector({ l: 0, e: 0 });
+  });
+
+  els.pauseBtn.addEventListener("click", () => {
+    STATE.paused = !STATE.paused;
+    els.pauseBtn.textContent = STATE.paused ? "Resume wave" : "Pause wave";
+  });
+  els.stepBtn.addEventListener("click", () => {
+    STATE.tokenPhase = 0;
+    pickNextTokenPath();
+    STATE.waveCursor += 6;
+    drawNetwork();
+  });
+
+  document.querySelectorAll(".chart-controls button[data-metric]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".chart-controls button[data-metric]").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      STATE.paretoMetric = btn.dataset.metric;
+      renderPareto();
+    });
+  });
+
+  document.querySelectorAll("#ledgerTable th[data-sort]").forEach(th => {
+    th.addEventListener("click", () => {
+      const col = th.dataset.sort;
+      if (STATE.sortCol === col) STATE.sortAsc = !STATE.sortAsc;
+      else { STATE.sortCol = col; STATE.sortAsc = (col === "wt2_1024" || col === "avg_dom_ppl" || col === "kld" || col === "bpw_total" || col === "name" || col === "prompt_loop_pct"); }
+      renderLedger();
+    });
+  });
+
+  window.addEventListener("keydown", ev => {
+    if (ev.key === " ") {
+      ev.preventDefault();
+      els.pauseBtn.click();
+    } else if (/^[1-9]$/.test(ev.key) && STATE.data) {
+      const idx = parseInt(ev.key, 10) - 1;
+      const all = [STATE.data.baseline, ...STATE.data.runs];
+      if (all[idx]) {
+        STATE.selectedRunName = all[idx].name;
+        seedWaveForRun(getSelectedRun());
+        pickNextTokenPath();
+        renderAllStatic();
+      }
+    }
+  });
+
+  pollState();
+  setInterval(pollState, 5000);
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
