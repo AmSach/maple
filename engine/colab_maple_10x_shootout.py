@@ -150,16 +150,21 @@ def _router_only_fkl_recovery(
     steps: int = 16,
     lr: float = 2e-4,
 ) -> float:
-    """Optional hybrid recovery: tune ONLY `mlp.gate.weight` (zero expert weight gradients)."""
+    """Optional hybrid recovery: tune ONLY `mlp.gate.weight` using FP32 master weights (zero expert grads)."""
     gate_params = [layer.mlp.gate.weight for layer in model.model.layers]
+    orig_dtypes = [gp.dtype for gp in gate_params]
+    saved_weights = [gp.detach().clone() for gp in gate_params]
     for p in model.parameters():
         p.requires_grad_(False)
+    # Keep FP32 master parameters so AdamW eps/sqrt(v) never underflows to NaN in FP16.
+    master_params = [gp.detach().float().clone().requires_grad_(True) for gp in gate_params]
     for gp in gate_params:
         gp.requires_grad_(True)
-    opt = torch.optim.AdamW(gate_params, lr=lr, weight_decay=0.0)
+    opt = torch.optim.AdamW(master_params, lr=lr, weight_decay=0.0, eps=1e-8)
     t0 = time.time()
     n_seq = min(len(cal_seqs), len(teacher_logits_cpu))
     model.train()
+    diverged = False
     for step in range(steps):
         idx = step % n_seq
         inp = torch.tensor([cal_seqs[idx]], dtype=torch.long, device=device)
@@ -167,10 +172,34 @@ def _router_only_fkl_recovery(
         logits = model(input_ids=inp).logits[0].float()
         s_lp = F.log_softmax(logits, dim=-1)
         loss = (torch.exp(t_lp) * (t_lp - s_lp)).sum(dim=-1).mean()
+        if not torch.isfinite(loss):
+            log_message(f"  [routerfkl] non-finite loss at step {step}; rolling back gate weights")
+            diverged = True
+            break
         opt.zero_grad(set_to_none=True)
+        for mp in master_params:
+            mp.grad = None
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(gate_params, 1.0)
+        grad_ok = True
+        for gp, mp in zip(gate_params, master_params):
+            if gp.grad is None or not torch.isfinite(gp.grad).all():
+                grad_ok = False
+                break
+            mp.grad = gp.grad.detach().float()
+            gp.grad = None
+        if not grad_ok:
+            log_message(f"  [routerfkl] non-finite grad at step {step}; rolling back gate weights")
+            diverged = True
+            break
+        torch.nn.utils.clip_grad_norm_(master_params, 1.0)
         opt.step()
+        with torch.no_grad():
+            for gp, mp, odt in zip(gate_params, master_params, orig_dtypes):
+                gp.data.copy_(mp.to(odt))
+    if diverged:
+        with torch.no_grad():
+            for gp, sw in zip(gate_params, saved_weights):
+                gp.data.copy_(sw)
     for p in model.parameters():
         p.requires_grad_(False)
     model.eval()
