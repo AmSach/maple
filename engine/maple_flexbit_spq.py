@@ -31,6 +31,7 @@ from maple_gptq_awq import (
     _pick_gptq_batch_size,
     apply_gptq_batched,
     apply_gptq_matrix,
+    apply_smooth_swiglu_expert,
     quantize_asym_groupwise_awq,
     quantize_fp8_e4m3_groupwise,
 )
@@ -338,6 +339,7 @@ def apply_flexbit_spq_layer(
     damp_frac: float = 0.01,
     use_actorder: bool = True,
     use_fwht: bool = False,
+    use_smooth_swiglu: bool = False,
     apply_row_rescale: bool = True,
     max_tokens_per_expert: int = 2048,
 ) -> Dict[str, float]:
@@ -407,13 +409,20 @@ def apply_flexbit_spq_layer(
                 x_w = x_e * rw_sqrt
                 h_in = (x_w.T @ x_w) / float(max(1, x_e.shape[0]))
                 w_gu = experts.gate_up_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+                w_dn = experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32)
+                if use_smooth_swiglu and st.keep_n >= st.group_m:
+                    # Exact zero-byte SwiGLU smoothing: equalize gate/up vs down channel variance before INT3/INT4.
+                    gu_t = F.linear(x_e, w_gu)
+                    g_t, u_t = gu_t.chunk(2, dim=-1)
+                    act_t = F.silu(g_t) * u_t
+                    w_gu, w_dn = apply_smooth_swiglu_expert(w_gu, w_dn, act_t)
                 if 0 < st.keep_n < st.group_m:
                     w_gu = apply_block16_obs_refit(
                         w_gu, h_in, keep_n=st.keep_n, ridge_frac=0.02, apply_row_rescale=apply_row_rescale
                     )
                 w_gu_list.append(w_gu)
                 h_in_list.append(h_in)
-                w_dn_list.append(experts.down_proj.data[eid].detach().to(device=device, dtype=torch.float32))
+                w_dn_list.append(w_dn)
                 x_e_list.append(x_e)
                 rw_sqrt_list.append(rw_sqrt)
 
@@ -433,7 +442,7 @@ def apply_flexbit_spq_layer(
                     use_awq_clip=True,
                     use_fwht=use_fwht and (st.keep_n >= st.group_m),
                     apply_row_rescale=apply_row_rescale,
-                    preserve_exact_zeros=True,
+                    preserve_exact_zeros=(st.keep_n < st.group_m),
                 )
                 w_gu_q_list = [gu_q_batch[idx] for idx in range(len(batch_eids))]
                 del gu_q_batch
@@ -471,7 +480,7 @@ def apply_flexbit_spq_layer(
                     use_awq_clip=True,
                     use_fwht=use_fwht and (st.keep_n >= st.group_m),
                     apply_row_rescale=apply_row_rescale,
-                    preserve_exact_zeros=True,
+                    preserve_exact_zeros=(st.keep_n < st.group_m),
                 )
                 w_dn_q_list = [dn_q_batch[idx] for idx in range(len(batch_eids))]
                 del dn_q_batch

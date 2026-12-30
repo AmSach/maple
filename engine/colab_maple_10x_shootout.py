@@ -96,10 +96,14 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "flexbit_hubrob_2_25bpw", "kind": "flexbit", "space": "dense", "budget_bpw": 2.25, "fwht": True, "hub_robust": True, "min_kept": 64, "bpw_label": 2.25},
     ]
     w_vq = [
+        # Priority 1: Controlled A/B fixing apply_row_rescale=False + SmoothSwiGLU on flagship FlexBit safe.
+        {"name": "flexbit_safe_smooth_3_55bpw", "kind": "flexbit", "space": "safe", "budget_bpw": 3.55, "fwht": True, "smooth": True, "row_rescale": False, "hub_robust": True, "min_kept": 64, "bpw_label": 3.55},
+        {"name": "flexbit_safe_smooth_3_80bpw", "kind": "flexbit", "space": "safe", "budget_bpw": 3.80, "fwht": True, "smooth": True, "row_rescale": False, "hub_robust": True, "min_kept": 64, "bpw_label": 3.80},
+        # Priority 2: RHT + antipodal Gaussian block-LDLQ vector quant (exact Schur fix 744357b).
         {"name": "ldlq_vq4d_256_rht", "kind": "ldlq_vq", "scheme": "vq4d_256", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
         {"name": "ldlq_vq2d_64_rht", "kind": "ldlq_vq", "scheme": "vq2d_64", "gs": 64, "rht": True, "smooth": True, "bpw_label": 3.25},
-        {"name": "ldlq_nf2_rht", "kind": "ldlq_vq", "scheme": "nf2", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
         {"name": "ldlq_vq4d_64_rht", "kind": "ldlq_vq", "scheme": "vq4d_64", "gs": 64, "rht": True, "smooth": True, "bpw_label": 1.75},
+        {"name": "ldlq_nf2_rht", "kind": "ldlq_vq", "scheme": "nf2", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
     ]
     if wave == "8bpw":
         return w8
@@ -456,6 +460,8 @@ def main() -> None:
                     device=device,
                     dtype=load_dtype,
                     use_fwht=bool(spec.get("fwht", False)),
+                    use_smooth_swiglu=bool(spec.get("smooth", False)),
+                    apply_row_rescale=bool(spec.get("row_rescale", True)),
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 realized_layer_bpws.append(float(st_info["layer_bpw"]))
@@ -572,6 +578,8 @@ def main() -> None:
                                 layer, mi_l, state_indices=s_plan[li * num_experts : (li + 1) * num_experts],
                                 states=s_used, top_k=top_k, device=device, dtype=load_dtype,
                                 use_fwht=bool(best_spec.get("fwht", False)),
+                                use_smooth_swiglu=bool(best_spec.get("smooth", False)),
+                                apply_row_rescale=bool(best_spec.get("row_rescale", True)),
                             )
                         _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                         if li + 1 < num_layers:
