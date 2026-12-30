@@ -87,3 +87,35 @@ def test_ldlq_vq_block_feedback_beats_no_feedback_identity() -> None:
     mse_fb = float((x @ (w - w_fb).T).pow(2).mean().item())
     print(f"LDLQ_BLOCK_MSE: no_fb={mse_no:.6e} | with_ldlq={mse_fb:.6e} | ratio={mse_no / max(mse_fb, 1e-12):.2f}x")
     assert mse_fb < mse_no
+
+
+def test_ldlq_exact_schur_complement() -> None:
+    """Verify U_JJ^T lower-triangular solve + U_JK^T update matches exact Schur complement to 1e-4."""
+    torch.manual_seed(0)
+    mat_a = torch.randn(16, 16)
+    hess = mat_a.T @ mat_a + 0.5 * torch.eye(16)
+    h_inv = torch.linalg.inv(hess)
+    upper_u = torch.linalg.cholesky(h_inv, upper=True)
+    w1 = torch.randn(4, 3)
+    q1 = torch.randn(4, 3)
+    diff = w1 - q1
+
+    exact_dw2 = torch.linalg.solve(hess[4:, 4:], hess[4:, :4] @ diff)
+    err_col = torch.linalg.solve_triangular(upper_u[:4, :4].T, diff, upper=False)
+    chol_dw2 = -upper_u[:4, 4:].T @ err_col
+    assert torch.allclose(chol_dw2, exact_dw2, atol=1e-4, rtol=1e-4)
+
+    # Multi-block cross-macro-block consistency check (two 4-col sub-blocks updating cols 8..15).
+    w_curr = torch.randn(16, 3)
+    q_fixed = torch.randn(8, 3)
+    w_seq = w_curr.clone()
+    err_blk = torch.zeros((8, 3))
+    for off in (0, 4):
+        d = w_seq[off : off + 4] - q_fixed[off : off + 4]
+        e = torch.linalg.solve_triangular(upper_u[off : off + 4, off : off + 4].T, d, upper=False)
+        err_blk[off : off + 4] = e
+        if off + 4 < 8:
+            w_seq[off + 4 : 8] -= upper_u[off : off + 4, off + 4 : 8].T @ e
+    dw_tail_chol = -upper_u[:8, 8:].T @ err_blk
+    dw_tail_exact = torch.linalg.solve(hess[8:, 8:], hess[8:, :8] @ (w_curr[:8] - q_fixed))
+    assert torch.allclose(dw_tail_chol, dw_tail_exact, atol=1e-4, rtol=1e-4)

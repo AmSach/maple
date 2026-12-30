@@ -375,8 +375,9 @@ def apply_ldlq_vq_batched(
                 err_col = diff_col / u_diag
             else:
                 u_diag = u_blk[:, off : off + vec_dim, off : off + vec_dim]
-                # Solve triangular U_JJ^T * E_J^T = diff_col^T => E_J = solve_triangular(U_JJ, diff_col, upper=True).
-                err_col = torch.linalg.solve_triangular(u_diag, diff_col, upper=True)
+                # Exact formula: H_inv = U^T U => U_JJ^T * E_J = (W_J - Q_J), then W_K -= U_JK^T * E_J.
+                # Lower-triangular solve with U_JJ^T matches exact Schur complement H_KK^{-1} H_KJ (W_J - Q_J).
+                err_col = torch.linalg.solve_triangular(u_diag.transpose(1, 2), diff_col, upper=False)
             err_blk[:, off : off + vec_dim, :] = err_col
 
             if off + vec_dim < blk_len:
