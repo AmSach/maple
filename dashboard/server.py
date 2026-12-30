@@ -374,6 +374,7 @@ def _collect_all_runs() -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         ("10x_4bpw", LOGS_ROOT / "olmoe_10x" / "maple_10x_4bpw.json", "Sim 4-bit"),
         ("10x_2_3bpw", LOGS_ROOT / "olmoe_10x" / "maple_10x_2_3bpw.json", "Sim 2-3 bit"),
         ("10x_vq", LOGS_ROOT / "olmoe_10x" / "maple_10x_vq.json", "Sim VQ / Safe-Flex"),
+        ("10x_flexvq", LOGS_ROOT / "olmoe_10x" / "maple_10x_flexvq.json", "Sim FlexVQ Hybrid"),
         ("all_ratios_dense", LOGS_ROOT / "olmoe_all_ratios" / "all_ratios_dense.json", "Dense Competitors"),
         ("all_ratios_elastic", LOGS_ROOT / "olmoe_all_ratios" / "all_ratios_elastic_fp16.json", "Elastic FP16"),
     ]
