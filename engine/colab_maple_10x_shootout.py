@@ -59,6 +59,7 @@ from maple_flexbit_spq import (
     solve_flexbit_spq_allocation,
 )
 from maple_flexnm_plus import apply_maple_flexnm_plus_layer
+from maple_flexvq import FLEXVQ_SAFE_STATES, apply_maple_flexvq_layer, solve_flexvq_allocation
 from maple_gptq_awq import apply_maple_gptq_awq_layer
 from maple_ldlq_vq import apply_maple_ldlq_vq_layer
 from maple_seq_compensate import SequentialCompConfig
@@ -105,6 +106,11 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         {"name": "ldlq_vq4d_64_rht", "kind": "ldlq_vq", "scheme": "vq4d_64", "gs": 64, "rht": True, "smooth": True, "bpw_label": 1.75},
         {"name": "ldlq_nf2_rht", "kind": "ldlq_vq", "scheme": "nf2", "gs": 64, "rht": True, "smooth": True, "bpw_label": 2.25},
     ]
+    w_flexvq = [
+        {"name": "flexvq_2_75bpw", "kind": "flexvq", "space": "flexvq_safe", "budget_bpw": 2.75, "hub_robust": True, "bpw_label": 2.75},
+        {"name": "flexvq_3_00bpw", "kind": "flexvq", "space": "flexvq_safe", "budget_bpw": 3.00, "hub_robust": True, "bpw_label": 3.00},
+        {"name": "flexvq_3_55bpw", "kind": "flexvq", "space": "flexvq_safe", "budget_bpw": 3.55, "hub_robust": True, "bpw_label": 3.55},
+    ]
     if wave == "8bpw":
         return w8
     if wave == "4bpw":
@@ -113,7 +119,9 @@ def _build_10x_specs(wave: str) -> List[Dict[str, Any]]:
         return w23
     if wave == "vq":
         return w_vq
-    return w8 + w4 + w23 + w_vq
+    if wave == "flexvq":
+        return w_flexvq
+    return w8 + w4 + w23 + w_vq + w_flexvq
 
 
 def _compute_or_load_teacher_dom_lp(
@@ -215,7 +223,7 @@ def main() -> None:
         "--reuse-baseline-json",
         default="/content/maple_all_ratios/all_ratios_reasoning_gate.json",
     )
-    parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "vq", "all"], default="all")
+    parser.add_argument("--wave", choices=["8bpw", "4bpw", "2_3bpw", "vq", "flexvq", "all"], default="all")
     parser.add_argument("--with-reasoning", action="store_true")
     parser.add_argument("--with-router-fkl", action="store_true")
     parser.add_argument("--resume", action="store_true")
@@ -305,8 +313,15 @@ def main() -> None:
         "safe": FLEXBIT_SAFE_STATES,
         "mixed": SPQ_MIXED_STATES,
     }
-    needed_spaces = {str(s["space"]) for s in active_specs if s["kind"] == "flexbit"}
+    needed_spaces = {str(s["space"]) for s in active_specs if s["kind"] in ("flexbit", "flexvq")}
     for sp_name in sorted(needed_spaces):
+        if sp_name == "flexvq_safe":
+            dense_file = out_dir / "curves_dense.npz"
+            if dense_file.exists():
+                arr = np.load(dense_file)["curves"][:, 1:4]
+                curve_cache["flexvq_safe"] = arr
+                log_message(f"Derived curves[flexvq_safe] shape={arr.shape} from cached {dense_file}")
+                continue
         if sp_name == "safe":
             dense_file = out_dir / "curves_dense.npz"
             if dense_file.exists():
@@ -374,7 +389,16 @@ def main() -> None:
         alloc_summary: Dict[str, float] = {}
         state_plan: Optional[List[int]] = None
         states_used: Optional[Sequence[FlexBitState]] = None
-        if spec["kind"] == "flexbit":
+        if spec["kind"] == "flexvq":
+            state_plan, alloc_summary = solve_flexvq_allocation(
+                curve_cache[str(spec["space"])],
+                budget_bpw_total=float(spec["budget_bpw"]),
+                num_layers=num_layers,
+                experts_per_layer=num_experts,
+                states=FLEXVQ_SAFE_STATES,
+                hub_robust=bool(spec.get("hub_robust", True)),
+            )
+        elif spec["kind"] == "flexbit":
             sp_name = str(spec["space"])
             states_used = state_spaces[sp_name]
             state_plan, alloc_summary = solve_flexbit_spq_allocation(
@@ -478,6 +502,20 @@ def main() -> None:
                 )
                 _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
                 realized_layer_bpws.append(float(spec["bpw_label"]))
+            elif spec["kind"] == "flexvq" and state_plan is not None:
+                l_states = state_plan[li * num_experts : (li + 1) * num_experts]
+                fv_info = apply_maple_flexvq_layer(
+                    layer,
+                    mi_l,
+                    state_indices=l_states,
+                    top_k=top_k,
+                    device=device,
+                    dtype=load_dtype,
+                    states=FLEXVQ_SAFE_STATES,
+                    use_smooth_swiglu=True,
+                )
+                _apply_alpha_inplace(layer, mi_l, tg_l, top_k, comp_cfg, device, load_dtype)
+                realized_layer_bpws.append(float(fv_info["layer_bpw"]))
             elif spec["kind"] == "flexbit" and state_plan is not None and states_used is not None:
                 l_states = state_plan[li * num_experts : (li + 1) * num_experts]
                 st_info = apply_flexbit_spq_layer(
