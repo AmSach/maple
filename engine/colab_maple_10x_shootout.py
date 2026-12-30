@@ -509,11 +509,11 @@ def main() -> None:
             f"MCQ={row['avg_mcq']:5.2f}% | ext={row.get('extended')} | build={build_sec:.1f}s"
         )
 
-    # Run 16-step router-ONLY FKL recovery ONLY ONCE on the single winning <=3.5 bpw zero-grad model
-    # (saves ~90 min across 10 candidates while keeping the exact top-1 hybrid benchmark!).
+    # Run 16-step router-ONLY FKL recovery ONLY ONCE on the single winning <=3.9 bpw zero-grad model
+    # (saves ~90 min across candidates while including FlexBit safe 3.55/3.80 bpw + all LDLQ-VQ models).
     if args.with_router_fkl and teacher_logits_cpu:
         eligible = [
-            r for r in report["results"] if int(r.get("gradient_steps", 0)) == 0 and float(r["bpw_total"]) <= 3.5
+            r for r in report["results"] if int(r.get("gradient_steps", 0)) == 0 and float(r["bpw_total"]) <= 3.9
         ]
         if eligible:
             best_row = min(eligible, key=lambda r: float(r["wt2_1024"]))
