@@ -516,6 +516,7 @@ def build_state_payload(colab_log_path: Path) -> Dict[str, Any]:
     """Assemble full real-time telemetry state JSON."""
     baseline, runs = _collect_all_runs()
     kernel_bench = _load_json_if_exists(LOGS_ROOT / "olmoe_all_ratios" / "flexnm_v2_cuda_bench.json") or {}
+    vq_kernel_bench = _load_json_if_exists(LOGS_ROOT / "olmoe_10x" / "vq4d_256_cuda_bench.json") or {}
     active_log = _resolve_latest_colab_log(colab_log_path) if colab_log_path == DEFAULT_COLAB_LOG else colab_log_path
     return {
         "server_time_utc": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
@@ -523,6 +524,7 @@ def build_state_payload(colab_log_path: Path) -> Dict[str, Any]:
         "baseline": baseline,
         "runs": runs,
         "kernel_bench": kernel_bench,
+        "vq_kernel_bench": vq_kernel_bench,
         "live_log": _parse_colab_log(active_log),
         "network": _load_exact_network_stats(),
     }

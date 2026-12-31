@@ -258,3 +258,28 @@ Evaluated on `allenai/OLMoE-1B-7B-0125-Instruct` (`64 -> 32` experts, zero gradi
 - **`prose`-only corpus:** `MAPLE-Seq` reached **`WT2 35.20 | prose PPL 25.88`** (`Top-1 51.6%-54.0%`), vs `REAP+alpha` (`36.59 / 27.93 / 51.5%`) and `HOPE+alpha` (`45.27 / 31.17 / 50.5%`).
 - **Key mechanism (`a = 0.52-0.65`):** Removing half the experts in `norm_topk_prob=False` softmax-then-top-k models inflates surviving top-8 gate weights ~1.5x-1.9x. Folding closed-form scalar `alpha_e` into `down_proj` corrects that scale mismatch and rebalances co-activated survivors with zero overfitting. Full-matrix Ridge (`matrix_ridge=0.10`) memorized calibration text (`97.2%` cal drop -> `WT2 110.8`); heavy Ridge (`25.0`) improved specialized `code`/`prose` Top-1 while hurting `mixed` math; twin-merge (`sim > 0.15`) tied `alpha_wide` identically. Single-domain calibration specializes sharply, so balanced `mixed` calibration should be used for general-purpose models.
 - **Design summary:** MAPLE-Seq applies GPTQ-style sequential layer-by-layer pruning with cross-layer teacher alignment and closed-form post-deletion `alpha_e` scaling folded directly into surviving `down_proj` weights (zero extra parameters, zero runtime overhead, zero training epochs), validated across three separate calibration corpora and six zero-shot MCQ benchmarks.
+
+
+---
+
+## 13. Sub-4-Bit MoE Compression (`MAPLE-FlexBit`, `MAPLE-LDLQ-VQ`, `MAPLE-FlexVQ` & `VQ4D-256` CUDA Kernel)
+
+### Everyday Analogy
+- **Why scalar quantization hits a wall at 2 bits:** Imagine rounding every number in a spreadsheet to only 4 possible evenly spaced ticks (`INT2`). If one giant outlier number sits at `10.0` while normal numbers sit around `0.2`, all the normal numbers get crushed onto the same tick.
+- **Randomized Hadamard Transform (`RHT`):** Before rounding, multiply by random `+1/-1` signs and run a fast Walsh-Hadamard mix (`FWHT(x * signs)`). That spreads any single spike evenly across all coordinates so the numbers look like a smooth bell curve (`N(0, 1)`) with zero extra storage bytes beyond one fixed seed.
+- **Vector Quantization (`VQ4D-256`, `VQ2D-64`):** Instead of rounding 1 number at a time to 4 ticks, group 4 numbers together into a 4D point and snap to the nearest of `256` pre-built bell-curve landmarks (`1 uint8` byte per 4 weights = `2.0 bpw` payload + `0.25 bpw` FP16 scale = `2.250 bpw`). Zero-mean antipodal symmetry (`c` paired with `-c`) prevents bias drift across 16 layers.
+- **Block-LDLQ (`Schur complement` error feedback):** Whenever you round 4 weights at once, measure the exact rounding error `W_J - Q_J`, solve `U_JJ^T E_J = W_J - Q_J` (`upper=False`), and subtract `U_JK^T E_J` from the remaining weights so later columns cancel out the mistake.
+- **Hub-Robust `FlexBit` / `FlexVQ`:** Never drop whole experts (`0` drops) and never let one early-layer super-hub expert starve its 63 siblings: normalize each layer's error curve by its drop energy and clip hub weight to `[0.25, 4.0]^0.5`, then upgrade only the most sensitive experts (`VQ4D-256 -> VQ2D-64 -> INT4`).
+
+### Module Wiring & Exact Formulas
+1. **`engine/maple_spqr_moe.py`:** Extracts top `0.5%-1.0%` Hessian-weighted outliers `(w - q)^2 / diag(H_inv)` into FP16 before `FWHT + g^2-GPTQ`, and restores them via **additive `+=` CSR residual** (`flat[out_idx] += w_fp16_flat[out_idx]`) so rotated error feedback is preserved (`prompt_loop` `25% -> 0%`).
+2. **`engine/maple_flexbit_spq.py`:** `normalize_hub_robust_curves` + `FLEXBIT_SAFE_STATES` (`>= INT3`, `0` drops) + `use_smooth_swiglu=True` + `apply_row_rescale=False` (`flexbit_safe_smooth_3_55bpw`: `WT2_1024=12.60`, `MMLU=54.39%`, `0.0%` loops; `3.80bpw`: `WT2=12.49`, `KLD=0.1425`, `GSM8K=62.5%`, `HumanEval=53.33%`).
+3. **`engine/maple_ldlq_vq.py`:** `apply_rht_last_dim` -> `fit_group_vq_scales` (2-step Hessian-weighted RMS) -> `apply_ldlq_vq_batched` (`solve_triangular(u_diag.transpose(1, 2), diff_col, upper=False)`). Verified `ldlq_vq4d_256_rht` (`2.250 bpw`: `WT2=16.90` vs `24.19` plain INT2, `2x GSM8K`) and `ldlq_vq2d_64_rht` (`3.250 bpw`: `HumanEval=56.67%` matching unpruned FP16).
+4. **`engine/maple_flexvq.py`:** Hub-robust zero-drop knapsack over `(VQ4D-256 2.25b, VQ2D-64 3.25b, INT4 4.31b)` with `SmoothSwiGLU=True` and `row_rescale=False` (`flexvq_2_75bpw`: `WT2=14.31`, `HE=43.33%` matching `FP8` at 1/3 bytes; `flexvq_3_00bpw`: `6-MCQ=62.25%` above unpruned).
+5. **`engine/maple_vq_pack.py` & `engine/maple_vq_cuda_kernel.py`:** Bit-exact `uint8` packer (`VQ4D-256`: `2.250 bpw` = `7.1111x`; `VQ2D-64`: 3 bytes per 8 weights = `3.250 bpw` = `4.92x`) and fused coalesced 128-byte-warp CUDA GEMV kernel (`1.3935x` on `1024x2048`, `1.2803x` on `2048x1024`, `1.0255x` on `2048x2048` vs dense cuBLAS FP16 on `Tesla T4`).
+
+### `Say out loud:` Q&A Quick Defense
+- **Q: Why did vector quantization (`2.25 bpw`) beat scalar `INT2` (`2.28 bpw`) by `1.8x-2.3x`?**
+  - *Say out loud:* "Scalar 2-bit rounds each weight alone onto 4 rigid ticks. After a zero-byte Hadamard rotation turns weights into smooth bell-curve coordinates, 4D vector quantization packs 4 weights into 1 byte using 256 shared bell-curve landmarks, cutting quantization error by 30-36% KLD and doubling GSM8K math accuracy at fewer bits."
+- **Q: Are your `2.25 bpw` numbers only simulated, or do you have real packed bytes and CUDA speedups?**
+  - *Say out loud:* "Model-level PPL and accuracy sweeps use simulated dequantization for rapid iteration, and we verified the exact physical byte layout in `maple_vq_pack.py` (`7.11x` smaller) plus a fused CUDA GEMV kernel (`maple_vq_cuda_kernel.py`) that runs `1.03x-1.39x` faster than dense FP16 cuBLAS on a Tesla T4."
