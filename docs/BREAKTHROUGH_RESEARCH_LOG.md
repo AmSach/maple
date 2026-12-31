@@ -193,3 +193,6 @@ Evaluated on `allenai/OLMoE-1B-7B-0125-Instruct` (`64E` unpruned floor: `WT2_102
 | `dense_32e_msmoe` | `32E` (`8.000`) | `215.45` | `189.40` | `2.866` | `-` | `36.97%` | `52.67%` | `29.24%` | `2.5%` | `0.00%` | `100.0%` | `89.4s` |
 | `dense_32e_hcsmoe` | `32E` (`8.000`) | `1822.18` | `936.46` | `5.700` | `-` | `35.39%` | `56.67%` | `28.65%` | `0.0%` | `0.00%` | `62.5%` | `88.1s` |
 | `dense_32e_diep` | `32E` (`8.000`) | `84.15` | `51.92` | `1.8242` | `56.29%` | `41.97%` | `64.00%` | `31.58%` | `2.5%` | `3.33%` | `37.5%` | `97.5s` |
+| `dpma_32e_fast` | `32E` (`8.000`) | `40.4103` | `24.1992` | `1.1777` | `67.84%` | `46.67%` | `66.67%` | `35.67%` | `12.5%` | `23.33%` | `25.0%` | `146.0s` |
+
+> **Shootout Caveats (`32E`, `12/12`):** `MAPLE-Seq-A` beat all 11 other `32E` competitors (`WT2_1024=29.43`, `KLD=1.0192`, `6-MCQ=49.86%`, `PIQA=73.33%`, `GSM8K=15.0%`, `HumanEval=23.33%`). Fair-comparison caveats: `dpma_32e_fast` uses `120+80` layer-wise steps vs the paper's 3.8h global 900-step L40S run; `msmoe` and `hcsmoe` are unaligned zero-training SwiGLU weight merges (verified zero axis/scale bugs in `engine/maple_major_baselines.py`).
