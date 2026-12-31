@@ -172,3 +172,14 @@ Verified verbatim from `arXiv:2611.27759` (*DPMA: Learning to Compress Mixture-o
 | `DPMA soft` (grad, `3.8h L40S`) | `57.9%` | **`52.1%`** | **`46.9%`** | **`43.5%`** | **`39.5%`** | **`48.0%`** |
 
 Key insight from Table 7 of `arXiv:2611.27759`: on `OLMoE-1B-7B`, `DPMA` assigns `41%-46%` of dropped experts to **Absorb** and `33%-44%` to **Merge+Absorb**. Our `engine/colab_maple_all_ratios_shootout.py` tests `DPMA` on our **exact same harness** (plus `PIQA`, `MMLU`, `GSM8K` CoT, `HumanEval`, and repetition loop rate) across all compression ratios (`75% / 50% / 37.5% / 25%` FP16 + `1.95-4.25 bpw` quantized) against `MAPLE-Elastic` (global cross-layer DP + `n:16` + quant) and zero-backprop `MAPLE-Absorb`.
+
+
+---
+
+## Same-Harness Whole-Expert Pruning Shootout (`all_ratios_dense.json`, Real `teacher_dom_lp.pt` KLD + Reasoning)
+
+Evaluated on `allenai/OLMoE-1B-7B-0125-Instruct` (`64E` unpruned floor: `WT2_1024=11.4821`, `domPPL=9.6393`, `6-MCQ=61.89%`, `PIQA=77.33%`, `MMLU=56.14%`, `GSM8K=60.0%`, `HumanEval=56.67%`, `prompt_loop=0.0%`).
+
+| Run | Ratio (`bpw`) | `WT2_1024` | `domPPL` | `KLD` | `Top1` | `6-MCQ` | `PIQA` | `MMLU` | `GSM8K` | `HumanEval` | `Prompt loop` | `build_sec` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `dense_32e_maple_seq_a` | `32E` (`8.000`) | `29.4290` | `18.4518` | `1.0192` | `69.91%` | `49.86%` | `73.33%` | `35.67%` | `15.0%` | `23.33%` | `37.5%` | `278.2s` |
